@@ -12,7 +12,7 @@ import {
 
 // Configuração de segurança utilizada somente nos testes.
 const segredoOriginal = process.env.JWT_SECRET;
-const segredoTeste = "segredo-exclusivo-para-testes-do-mercadoagil";
+const segredoTeste = "a1" .repeat(32); // "segredo-exclusivo-para-testes-do-mercadoagil";
 
 process.env.JWT_SECRET = segredoTeste;
 

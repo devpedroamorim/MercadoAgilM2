@@ -7,8 +7,9 @@ import { gerarTokenAcesso } from "./token.service.js";
 // Não é uma credencial real e não pertence a nenhum usuário.
 // Usado para executar o bcrypt mesmo quando o e-mail
 // não existe, reduzindo diferenças de tempo na resposta.
-const HASH_FICTICIO =
-  "$2b$12$jRk0yfEC0gs9JWduLxTwu.NipHwJ1Sod5Aw9tY7YE8BWX.vrKCKbO";
+export const HASH_FICTICIO =
+  //"$2b$12$jRk0yfEC0gs9JWduLxTwu.NipHwJ1Sod5Aw9tY7YE8BWX.vrKCKbO";
+  "$2b$12$fhJDL7UIk4aOMv5G/ba71O2Cy7OtGqs2TkO5OHWuByffajaGl9XQ6";
 
 export class ErroLogin extends Error {
   constructor(mensagem, status = 401) {

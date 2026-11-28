@@ -121,8 +121,8 @@ async function executar(controller, body) {
 
 test("fluxo integrado: cadastro e login de cliente", async () => {
   const segredoAnterior = process.env.JWT_SECRET;
-  process.env.JWT_SECRET =
-    "segredo-de-teste-local-nao-utilizar-em-producao";
+  process.env.JWT_SECRET = "a1". repeat(32);
+    //"segredo-de-teste-local-nao-utilizar-em-producao";
 
   try {
     const ambiente = criarAmbienteTeste();

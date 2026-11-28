@@ -9,7 +9,7 @@ import {
 } from "../src/middlewares/auth.middleware.js";
 
 // Segredo fictício, utilizado somente nos testes.
-const segredoTeste = "segredo-exclusivo-para-testes-do-mercadoagil";
+const segredoTeste = "a1" .repeat(32); // "segredo-exclusivo-para-testes-do-mercadoagil";
 const segredoOriginal = process.env.JWT_SECRET;
 
 process.env.JWT_SECRET = segredoTeste;

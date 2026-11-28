@@ -1,14 +1,11 @@
 
 import jwt from "jsonwebtoken";
+import { obterSegredoJwt } from "../config/jwt-secret.js";
 
 const PAPEIS_VALIDOS = ["cliente", "vendedor", "admin"];
 
 export function gerarTokenAcesso(usuario) {
-  const segredo = process.env.JWT_SECRET;
-
-  if (!segredo) {
-    throw new Error("JWT_SECRET não configurado.");
-  }
+  const segredo = obterSegredoJwt();
 
   if (
     !usuario ||

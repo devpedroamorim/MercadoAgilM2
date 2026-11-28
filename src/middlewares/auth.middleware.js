@@ -1,5 +1,6 @@
 
 import jwt from "jsonwebtoken";
+import { obterSegredoJwt } from "../config/jwt-secret.js";
 
 export function autenticar(req, res, next) {
   const autorizacao = req.headers?.authorization;
@@ -15,9 +16,11 @@ export function autenticar(req, res, next) {
     });
   }
 
-  const segredo = process.env.JWT_SECRET;
+  let segredo;
 
-  if (!segredo) {
+  try {
+    segredo = obterSegredoJwt();
+  } catch {
     return res.status(500).json({
       erros: ["Configuração de autenticação indisponível."]
     });
@@ -28,15 +31,14 @@ export function autenticar(req, res, next) {
       algorithms: ["HS256"]
     });
 
-if (
-  !dados ||
-  typeof dados !== "object" ||
-  typeof dados.sub !== "string" ||
-  !dados.sub.trim() ||
-  !Number.isInteger(dados.exp) ||
-  !["cliente", "vendedor", "admin"].includes(dados.papel)
-) {
-
+    if (
+      !dados ||
+      typeof dados !== "object" ||
+      typeof dados.sub !== "string" ||
+      !dados.sub.trim() ||
+      !Number.isInteger(dados.exp) ||
+      !["cliente", "vendedor", "admin"].includes(dados.papel)
+    ) {
       return res.status(401).json({
         erros: ["Token inválido."]
       });
@@ -65,7 +67,9 @@ export function autorizarPapeis(...papeisPermitidos) {
 
     if (!papeisPermitidos.includes(req.usuario.papel)) {
       return res.status(403).json({
-        erros: ["Você não tem permissão para acessar este recurso."]
+        erros: [
+          "Você não tem permissão para acessar este recurso."
+        ]
       });
     }
 

@@ -7,7 +7,7 @@ import { gerarHashSenha } from "../src/services/senha.service.js";
 import { criarServicoLogin } from "../src/services/login.service.js";
 
 const segredoOriginal = process.env.JWT_SECRET;
-const segredoTeste = "segredo-local-exclusivo-para-testes";
+const segredoTeste = "a1" .repeat(32); // "segredo-local-exclusivo-para-testes";
 
 process.env.JWT_SECRET = segredoTeste;
 

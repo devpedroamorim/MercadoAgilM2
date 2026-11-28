@@ -157,7 +157,7 @@ const cliente = {
 // TESTE 1
 test("factory integra cadastro, login e JWT", async () => {
   const segredoAnterior = process.env.JWT_SECRET;
-  process.env.JWT_SECRET = "segredo-local-apenas-para-testes";
+  process.env.JWT_SECRET = "a1". repeat(32) //"segredo-local-apenas-para-testes";
 
   try {
     const { banco, rotas } = criarAmbiente();

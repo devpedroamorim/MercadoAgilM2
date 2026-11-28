@@ -7,8 +7,8 @@ import {
   autenticar
 } from "../src/middlewares/auth.middleware.js";
 
-const SEGREDO_TESTE =
-  "segredo-exclusivo-para-testes-de-seguranca";
+const SEGREDO_TESTE = "a1" .repeat(32); // "segredo-exclusivo-para-testes-de-seguranca";
+  //"segredo-exclusivo-para-testes-de-seguranca";
 
 function testarToken(payload) {
   const segredoAnterior = process.env.JWT_SECRET;
