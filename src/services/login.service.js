@@ -1,14 +1,12 @@
-
 import { loginSchema } from "../schemas/auth.schema.js";
 import { verificarSenha } from "./senha.service.js";
 import { gerarTokenAcesso } from "./token.service.js";
 
 // Hash bcrypt fictício, com custo 12.
 // Não é uma credencial real e não pertence a nenhum usuário.
-// Usado para executar o bcrypt mesmo quando o e-mail
-// não existe, reduzindo diferenças de tempo na resposta.
+// Mantém a comparação bcrypt mesmo quando o usuário
+// não existe ou não possui um hash válido.
 export const HASH_FICTICIO =
-  //"$2b$12$jRk0yfEC0gs9JWduLxTwu.NipHwJ1Sod5Aw9tY7YE8BWX.vrKCKbO";
   "$2b$12$fhJDL7UIk4aOMv5G/ba71O2Cy7OtGqs2TkO5OHWuByffajaGl9XQ6";
 
 export class ErroLogin extends Error {
@@ -43,35 +41,51 @@ export function criarServicoLogin({ buscarPorEmail }) {
     // 2. Consultar o usuário.
     const usuario = await buscarPorEmail(email);
 
-    // 3. Utilizar hash real ou fictício.
-    // Dessa forma, a comparação bcrypt ocorre mesmo
-    // quando o usuário não existe ou não possui hash.
-    const hashParaComparar =
-      typeof usuario?.password_hash === "string"
-        ? usuario.password_hash
-        : HASH_FICTICIO;
+    // 3. Verificar se existe um hash bcrypt real.
+    // Não aceita hash ausente, vazio, malformado
+    // ou igual ao hash fictício.
+    const possuiHashReal =
+      typeof usuario?.password_hash === "string" &&
+      /^\$2[aby]\$(0[4-9]|[12]\d|3[01])\$[./A-Za-z0-9]{53}$/.test(
+        usuario.password_hash
+      ) &&
+      usuario.password_hash !== HASH_FICTICIO;
 
-    const senhaCorreta = await verificarSenha(
-      senha,
-      hashParaComparar
-    );
+    // 4. Utilizar hash real ou fictício.
+    // A comparação acontece mesmo quando não
+    // existe usuário ou hash real.
+    const hashParaComparar = possuiHashReal
+      ? usuario.password_hash
+      : HASH_FICTICIO;
 
-    // 4. Utilizar sempre a mesma mensagem para
-    // usuário inexistente ou senha incorreta.
-    if (!usuario || !senhaCorreta) {
+    let senhaCorreta = false;
+
+    try {
+      senhaCorreta = await verificarSenha(
+        senha,
+        hashParaComparar
+      );
+    } catch {
+      senhaCorreta = false;
+    }
+
+    // 5. Impedir autenticação sem conta,
+    // hash real e senha correta.
+    // Todos esses casos retornam o mesmo HTTP 401.
+    if (!usuario || !possuiHashReal || !senhaCorreta) {
       throw new ErroLogin(
         "E-mail ou senha inválidos.",
         401
       );
     }
 
-    // 5. Gerar JWT apenas após autenticação válida.
+    // 6. Gerar JWT somente após autenticação válida.
     const token = gerarTokenAcesso({
       id: usuario.id,
       papel: usuario.role
     });
 
-    // 6. Não devolver senha ou hash na resposta.
+    // 7. Nunca devolver senha ou hash na resposta.
     return {
       token,
       usuario: {
