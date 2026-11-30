@@ -1,11 +1,13 @@
-
 import {
   criarLoginController,
   criarRegistroController
 } from "../controllers/auth.controller.js";
 
+import {
+  criarLimitadorLogin
+} from "../middlewares/limitar-login.js";
+
 // Configura as rotas de autenticação.
-// Recebe o Router do Express e os serviços prontos.
 export function configurarRotasAuth(
   router,
   { realizarLogin, registrar }
@@ -23,7 +25,6 @@ export function configurarRotasAuth(
     );
   }
 
-  // Quando o router for montado em /auth:
   // POST /auth/registro
   router.post(
     "/registro",
@@ -31,8 +32,10 @@ export function configurarRotasAuth(
   );
 
   // POST /auth/login
+  // O limitador é executado antes do controller.
   router.post(
     "/login",
+    criarLimitadorLogin(),
     criarLoginController(realizarLogin)
   );
 

@@ -13,8 +13,8 @@ function criarRouterSimulado() {
   return {
     rotas,
 
-    post(caminho, handler) {
-      rotas.set(caminho, handler);
+    post(caminho, ...handlers) {
+      rotas.set(caminho, handlers.at(-1));
       return this;
     }
   };

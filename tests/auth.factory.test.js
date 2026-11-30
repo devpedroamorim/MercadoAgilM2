@@ -95,8 +95,8 @@ function criarAmbiente() {
   const rotas = new Map();
 
   modulo.configurarRotas({
-    post(caminho, handler) {
-      rotas.set(caminho, handler);
+    post(caminho, ...handlers) {
+      rotas.set(caminho, handlers.at(-1));
       return this;
     }
   });
