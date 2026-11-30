@@ -1,7 +1,13 @@
-
 import { z } from "zod";
 import { clienteSchema } from "./clienteSchema.js";
 import { vendedorSchema } from "./vendedorSchema.js";
+
+// Regra compartilhada: bcrypt aceita até 72 bytes em UTF-8
+const limitarSenhaBcrypt = (schema) =>
+  schema.refine(
+    (senha) => Buffer.byteLength(senha, "utf8") <= 72,
+    "A senha deve ter no máximo 72 bytes em UTF-8"
+  );
 
 // Validação do login
 export const loginSchema = z.object({
@@ -11,21 +17,15 @@ export const loginSchema = z.object({
     .toLowerCase()
     .email("Informe um e-mail válido"),
 
-  senha: z
-    .string()
-    .min(1, "A senha é obrigatória")
+  senha: limitarSenhaBcrypt(
+    z.string().min(1, "A senha é obrigatória")
+  )
 }).strict();
 
 // Validação de senha para novos cadastros
-
-const senhaCadastroSchema = z
-  .string()
-  .min(8, "A senha deve ter pelo menos 8 caracteres")
-  .max(72, "A senha deve ter no máximo 72 caracteres")
-  .refine(
-    (senha) => Buffer.byteLength(senha, "utf8") <= 72,
-    "A senha deve ter no máximo 72 bytes em UTF-8"
-  );
+const senhaCadastroSchema = limitarSenhaBcrypt(
+  z.string().min(8, "A senha deve ter pelo menos 8 caracteres")
+);
 
 // Cadastro de cliente
 const registroClienteSchema = z.object({
