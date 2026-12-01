@@ -142,6 +142,13 @@ Authorization: Bearer jwt_token
 
 Retornamos 401 para tokens ausentes, inválidos ou vencidos.
 
+O campo `sub` do JWT contém o `users.id` do usuário autenticado.
+Para um cliente, buscamos o perfil por `customers.user_id = sub`
+e utilizamos `customers.id` nas consultas de pedidos. Para um
+vendedor, buscamos `sellers.user_id = sub` e utilizamos
+`sellers.id` nas consultas de produtos e repasses. O identificador
+da conta não deve ser confundido com o identificador do perfil.
+
 ## Produtos
 
 ### GET /produtos
@@ -645,6 +652,14 @@ novamente os cupons antes de confirmar o pedido.
 Em caso de estoque insuficiente, não confirmamos o pedido
 nem retiramos qualquer produto do estoque.
 
+A verificação do status, a validação do estoque de todos os
+itens, a baixa das quantidades e a atualização do status devem
+ocorrer na mesma transação do banco. Se algum item estiver em
+falta ou alguma etapa falhar, a transação deve ser desfeita
+(`rollback`), sem baixa parcial nem mudança de status. O controle
+de concorrência deve impedir que confirmações simultâneas usem
+o mesmo estoque disponível.
+
 Mantemos o preço, a categoria e os valores de tributos
 e comissões registrados nos itens.
 
@@ -714,6 +729,12 @@ Ao cancelar um pedido confirmado, devolvemos os produtos
 ao estoque.
 
 Ao cancelar um pedido aberto, mantemos o estoque inalterado.
+
+A verificação e a mudança de status e, quando houver, a devolução
+do estoque devem ocorrer na mesma transação. O controle de
+concorrência deve impedir que duas requisições devolvam o estoque
+do mesmo pedido mais de uma vez. Se uma etapa falhar, a transação
+deve ser desfeita (`rollback`).
 
 Preservamos os itens e valores históricos após o cancelamento.
 

@@ -253,3 +253,17 @@ Para administradores, utilizamos somente a tabela users.
 
 Garantiremos a correspondência entre o papel e o perfil
 na camada de serviço.
+
+O `sub` do JWT identifica a conta por `users.id`. Para encontrar
+o perfil, a aplicação consulta `customers.user_id` ou
+`sellers.user_id`; pedidos usam `customers.id` e produtos e
+repasses usam `sellers.id`.
+
+## Transações de estoque
+
+Na confirmação, a verificação do status e do estoque, a baixa
+e a mudança de status ocorrem na mesma transação. No cancelamento,
+a verificação e a mudança de status e a eventual devolução do
+estoque também ocorrem na mesma transação. Se alguma etapa falhar,
+a transação é desfeita. O controle de concorrência deve impedir
+vendas acima do estoque e devoluções repetidas.
