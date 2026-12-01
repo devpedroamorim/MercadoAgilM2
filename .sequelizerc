@@ -1,0 +1,2 @@
+// Node 26 treats this file as ESM because package.json has "type": "module".
+// Use the npm db:* scripts, which pass .sequelizerc.cjs with --options-path.
