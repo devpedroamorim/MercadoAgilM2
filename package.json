@@ -6,16 +6,25 @@
   "main": "index.js",
   "scripts": {
     "start": "node index.js",
-    "test": "node --test"
+    "test": "node --test",
+    "db:migrate": "sequelize-cli db:migrate --options-path .sequelizerc.cjs",
+    "db:migrate:status": "sequelize-cli db:migrate:status --options-path .sequelizerc.cjs",
+    "db:seed:all": "sequelize-cli db:seed:all --options-path .sequelizerc.cjs"
   },
   "engines": {
     "node": ">=18"
   },
   "dependencies": {
     "bcrypt": "^6.0.0",
+    "dotenv": "^18.0.10",
     "express": "^5.3.0",
     "express-rate-limit": "^8.7.5",
     "jsonwebtoken": "^9.0.3",
+    "pg": "^8.23.1",
+    "sequelize": "^6.37.8",
     "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "sequelize-cli": "^6.6.5"
   }
 }
