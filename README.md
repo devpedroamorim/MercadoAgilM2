@@ -37,7 +37,12 @@ endereço, porta e nome do banco.
    npm install
    ```
 
-O arquivo `.env.example` contém apenas valores de exemplo. O arquivo `.env`
+O arquivo `.env.example` contém apenas valores de exemplo. Ele também define
+`SEED_ADMIN_PASSWORD`, a senha local da conta de demonstração. O seeder grava
+somente o hash dessa senha no banco. O valor padrão é `Admin123!`; você pode
+substituí-lo no seu `.env`.
+
+O arquivo `.env`
 guarda a configuração da máquina local e está ignorado pelo Git; não o envie
 ao repositório. Em produção, configure `DATABASE_URL` no ambiente da aplicação.
 
@@ -49,7 +54,7 @@ Confira se o Sequelize CLI consegue ler a configuração e consultar o banco:
 npm run db:migrate:status
 ```
 
-Depois que as migrations e os seeders forem criados, use:
+Para aplicar as migrations e carregar os dados de demonstração, use:
 
 ```bash
 npm run db:migrate

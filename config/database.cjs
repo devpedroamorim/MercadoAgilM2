@@ -8,6 +8,7 @@ const config = {
   use_env_variable: "DATABASE_URL",
   dialect: "postgres",
   logging: false,
+  seederStorage: "sequelize",
 };
 
 module.exports = {
