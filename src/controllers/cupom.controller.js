@@ -22,12 +22,47 @@ function criarHandler(executar) {
   };
 }
 
+
+/**
+ * Preserva os nomes usados pelo servico, mas recebe/devolve o contrato REST
+ * com campos em ingles, conforme docs/contratos-api.md.
+ */
+function adaptarEntrada(dados) {
+  if (!dados || typeof dados !== "object" || Array.isArray(dados)) {
+    return dados;
+  }
+  const mapa = {
+    code: "codigo",
+    type: "tipo",
+    value: "valor",
+    expires_at: "validade",
+    minimum_value: "valorMinimo",
+    cumulative: "cumulativo",
+  };
+  return Object.fromEntries(
+    Object.entries(dados).map(([chave, valor]) => [mapa[chave] ?? chave, valor])
+  );
+}
+
+function adaptarSaida(cupom) {
+  if (!cupom) return cupom;
+  return {
+    id: cupom.id,
+    code: cupom.codigo,
+    type: cupom.tipo,
+    value: cupom.valor == null ? null : Number(cupom.valor),
+    expires_at: cupom.validade,
+    minimum_value: cupom.valorMinimo == null ? null : Number(cupom.valorMinimo),
+    cumulative: cupom.cumulativo,
+  };
+}
+
 export function criarCriarCupomController(criarCupom) {
   validarServico(criarCupom, "criarCupom");
 
   return criarHandler(async (req, res) => {
-    const cupom = await criarCupom(req.body);
-    return res.status(201).json(cupom);
+    const cupom = await criarCupom(adaptarEntrada(req.body));
+    return res.status(201).json(adaptarSaida(cupom));
   });
 }
 
@@ -36,7 +71,7 @@ export function criarListarCuponsController(listarCupons) {
 
   return criarHandler(async (_req, res) => {
     const cupons = await listarCupons();
-    return res.status(200).json(cupons);
+    return res.status(200).json(cupons.map(adaptarSaida));
   });
 }
 
@@ -45,7 +80,7 @@ export function criarBuscarCupomController(buscarCupom) {
 
   return criarHandler(async (req, res) => {
     const cupom = await buscarCupom(req.params?.codigo);
-    return res.status(200).json(cupom);
+    return res.status(200).json(adaptarSaida(cupom));
   });
 }
 
@@ -53,7 +88,7 @@ export function criarDeletarCupomController(deletarCupom) {
   validarServico(deletarCupom, "deletarCupom");
 
   return criarHandler(async (req, res) => {
-    const resultado = await deletarCupom(req.params?.codigo);
-    return res.status(200).json(resultado);
+    await deletarCupom(req.params?.codigo);
+    return res.status(200).json({ message: "Cupom excluído com sucesso." });
   });
 }
