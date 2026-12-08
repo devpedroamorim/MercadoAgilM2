@@ -38,11 +38,3 @@
   ## Arquivos Criados na Etapa 2
 - O Repositório está em `src/repositories/cupom.repository.js`.
 - Os Serviços (criar, listar, buscar, deletar) estão em `src/services/cupom.service.js`.
-
-## Compatibilidade com DER e contratos (PRs #24 e #26)
-
-- A tabela PostgreSQL oficial de cupons e `coupons`, conforme o DER; `order_coupons.coupon_id` referencia `coupons.id`. Nao crie uma tabela separada `cupons`.
-- A API mantem a rota `/cupons`, mas utiliza os campos JSON `code`, `type`, `value`, `expires_at`, `minimum_value`, `cumulative`.
-- O schema e o service do modulo podem manter os atributos em portugues. O model usa `field` para mapear esses atributos para as colunas do banco.
-- Para exclusao logica, a migration do modulo so adiciona `coupons.deleted_at`; aplicar primeiro as migrations da PR #24.
-- O seeder da PR #24 ja inclui `BEMVINDO10`, portanto nao adicionar um segundo seeder de cupons.
