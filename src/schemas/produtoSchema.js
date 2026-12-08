@@ -20,3 +20,14 @@ export const produtoSchema = z.object({
     .int('O estoque precisa ser um número inteiro.')
     .nonnegative('O estoque não pode ser negativo.'),
 });// Schema Zod do Produto: valida nome, preço positivo e categoria permitida.
+
+// Schemas da API HTTP, VendedorId fica de fora pq vem do token.
+export const produtoHttpSchema = z.object ({
+  nome: z.string().trim().min(2, 'O nome do produto precisa ter pelo menos 2 letras.'),
+  preco: z.number().positive('O preço precisa ser maior que zero.').multipleOf(0.01),
+  estoque: z.number().int('O estoque precisa ser um número inteiro.').nonnegative('O preço não pode ser menor do que zero.'),
+  categoriaId: z.number().int('O estoque precisa ser um número inteiro.').positive('O preço precisa ser maior que zero.')
+}).strict();
+
+// :id da URL chega como texto
+export const idSchema = z.coerce.number().int().positive();
