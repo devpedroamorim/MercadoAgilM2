@@ -11,6 +11,7 @@ export function definirCupomModel(sequelize) {
         allowNull: false,
       },
       codigo: {
+        field: "code",
         type: DataTypes.STRING,
         allowNull: false,
         unique: true,
@@ -31,7 +32,8 @@ export function definirCupomModel(sequelize) {
         },
       },
       tipo: {
-        type: DataTypes.ENUM("percentual", "fixo", "frete"),
+        type: DataTypes.STRING,
+        field: "type",
         allowNull: false,
         validate: {
           isIn: {
@@ -41,7 +43,8 @@ export function definirCupomModel(sequelize) {
         },
       },
       valor: {
-        type: DataTypes.DECIMAL(10, 2),
+        type: DataTypes.DECIMAL(12, 2),
+        field: "value",
         allowNull: false,
         get() {
           const valor = this.getDataValue("valor");
@@ -55,6 +58,7 @@ export function definirCupomModel(sequelize) {
         },
       },
       validade: {
+        field: "expires_at",
         type: DataTypes.DATE,
         allowNull: false,
         validate: {
@@ -69,7 +73,8 @@ export function definirCupomModel(sequelize) {
         },
       },
       valorMinimo: {
-        type: DataTypes.FLOAT,
+        type: DataTypes.DECIMAL(12, 2),
+        field: "minimum_value",
         allowNull: false,
         defaultValue: 0,
         validate: {
@@ -80,14 +85,18 @@ export function definirCupomModel(sequelize) {
         },
       },
       cumulativo: {
+        field: "cumulative",
         type: DataTypes.BOOLEAN,
         allowNull: false,
         defaultValue: false,
       },
     },
     {
-      tableName: "cupons",
+      tableName: "coupons",
       timestamps: true,
+      createdAt: false,
+      updatedAt: false,
+      deletedAt: "deleted_at",
       paranoid: true,
       validate: {
         percentualMaximo() {
