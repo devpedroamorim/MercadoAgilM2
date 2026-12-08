@@ -23,82 +23,141 @@ const categories = [
   { name: 'casa', tax_rate: 0.1, commission_rate: 0.1 },
 ];
 
-module.exports = {
-  async up(queryInterface) {
-    if (process.env.NODE_ENV !== 'development') {
-      throw new Error('O seeder de demonstração só pode ser executado em NODE_ENV=development.');
+const products = [
+  { name: 'Mouse', price: 120, stock: 5, category: 'eletronicos', seller: 'contato@techbahia.com.br' },
+  { name: 'Teclado Mecânico', price: 250, stock: 3, category: 'eletronicos', seller: 'contato@techbahia.com.br' },
+  { name: 'Fone Bluetooth', price: 180, stock: 8, category: 'eletronicos', seller: 'contato@techbahia.com.br' },
+  { name: 'Livro de JavaScript', price: 80, stock: 10, category: 'livros', seller: 'vendas@livrariasol.com.br' },
+  { name: 'Livro de Node.js', price: 95, stock: 6, category: 'livros', seller: 'vendas@livrariasol.com.br' },
+  { name: 'Café Torrado 500g', price: 24.9, stock: 20, category: 'alimentos', seller: 'oi@emporionordestino.com.br' },
+  { name: 'Camiseta Básica', price: 59.9, stock: 15, category: 'vestuario', seller: 'oi@emporionordestino.com.br' },
+  { name: 'Jarra Térmica', price: 89.9, stock: 4, category: 'casa', seller: 'oi@emporionordestino.com.br' },
+];
+
+const coupons = [
+  { code: 'BEMVINDO10', type: 'percentual', value: 10, expires_at: '2027-06-30T23:59:59-03:00', minimum_value: 50, cumulative: true },
+  { code: 'PDA15', type: 'fixo', value: 15, expires_at: '2027-06-30T23:59:59-03:00', minimum_value: 100, cumulative: true },
+  { code: 'FRETEZERO', type: 'frete', value: 0, expires_at: '2027-06-30T23:59:59-03:00', minimum_value: 150, cumulative: false },
+];
+
+const trackingTable = 'seed_demo_records';
+const initializedKey = 'initialized';
+
+// The keys identify fixtures. Only the foreign keys identify rows owned by this seed.
+async function ensureRecords(queryInterface, transaction, tracked, table, idColumn, records) {
+  const ids = new Map();
+  for (const [key, values] of records) {
+    const fixtureKey = `${table}:${key}`;
+    const existing = tracked.get(fixtureKey);
+    if (existing) {
+      ids.set(key, existing[idColumn]);
+      continue;
     }
 
-    const demoPassword = process.env.SEED_ADMIN_PASSWORD || 'Admin123!';
-    const password_hash = await bcrypt.hash(demoPassword, 12);
-    const usersToInsert = [
-      { email: 'admin@mercadoagil.com', password_hash, role: 'admin' },
-      ...customers.map(({ email }) => ({ email, password_hash, role: 'cliente' })),
-      ...sellers.map(({ email }) => ({ email, password_hash, role: 'vendedor' })),
-    ];
+    const [{ id }] = await queryInterface.bulkInsert(table, [values], {
+      returning: ['id'],
+      transaction,
+    });
+    await queryInterface.bulkInsert(trackingTable, [{
+      fixture_key: fixtureKey,
+      [idColumn]: id,
+    }], { transaction });
+    ids.set(key, id);
+  }
+  return ids;
+}
 
-    await queryInterface.bulkInsert('users', usersToInsert);
-    await queryInterface.bulkInsert('categories', categories);
+function requireDevelopment() {
+  if (process.env.NODE_ENV !== 'development') {
+    throw new Error('O seeder de demonstração só pode ser executado em NODE_ENV=development.');
+  }
+}
 
-    const users = await queryInterface.sequelize.query(
-      'SELECT id, email FROM users',
-      { type: QueryTypes.SELECT },
-    );
-    const userIdByEmail = new Map(users.map(({ id, email }) => [email, id]));
+module.exports = {
+  async up(queryInterface) {
+    requireDevelopment();
+    const password_hash = await bcrypt.hash(process.env.SEED_ADMIN_PASSWORD || 'Admin123!', 12);
+    const db = queryInterface.sequelize;
 
-    await queryInterface.bulkInsert('customers', customers.map(({ email, ...customer }) => ({
-      ...customer,
-      user_id: userIdByEmail.get(email),
-    })));
-    await queryInterface.bulkInsert('sellers', sellers.map(({ email, ...seller }) => ({
-      ...seller,
-      user_id: userIdByEmail.get(email),
-    })));
+    await db.transaction(async (transaction) => {
+      await db.query('LOCK TABLE seed_demo_records IN SHARE ROW EXCLUSIVE MODE', { transaction });
+      const rows = await db.query('SELECT * FROM seed_demo_records', {
+        type: QueryTypes.SELECT,
+        transaction,
+      });
+      const tracked = new Map(rows.map((row) => [row.fixture_key, row]));
+      const users = [
+        { email: 'admin@mercadoagil.com', role: 'admin' },
+        ...customers.map(({ email }) => ({ email, role: 'cliente' })),
+        ...sellers.map(({ email }) => ({ email, role: 'vendedor' })),
+      ];
+      const userIds = await ensureRecords(queryInterface, transaction, tracked, 'users', 'user_id',
+        users.map((user) => [user.email, { ...user, password_hash }]));
+      const categoryIds = await ensureRecords(queryInterface, transaction, tracked, 'categories', 'category_id',
+        categories.map((category) => [category.name, category]));
+      await ensureRecords(queryInterface, transaction, tracked, 'customers', 'customer_id',
+        customers.map(({ email, ...customer }) => [email, { ...customer, user_id: userIds.get(email) }]));
+      const sellerIds = await ensureRecords(queryInterface, transaction, tracked, 'sellers', 'seller_id',
+        sellers.map(({ email, ...seller }) => [email, { ...seller, user_id: userIds.get(email) }]));
+      await ensureRecords(queryInterface, transaction, tracked, 'products', 'product_id',
+        products.map(({ category, seller, ...product }) => [
+          product.name,
+          { ...product, category_id: categoryIds.get(category), seller_id: sellerIds.get(seller) },
+        ]));
+      await ensureRecords(queryInterface, transaction, tracked, 'coupons', 'coupon_id',
+        coupons.map((coupon) => [coupon.code, coupon]));
 
-    const categoryRows = await queryInterface.sequelize.query(
-      'SELECT id, name FROM categories',
-      { type: QueryTypes.SELECT },
-    );
-    const sellerRows = await queryInterface.sequelize.query(
-      'SELECT id, store_name FROM sellers',
-      { type: QueryTypes.SELECT },
-    );
-    const categoryIdByName = new Map(categoryRows.map(({ id, name }) => [name, id]));
-    const sellerIdByName = new Map(sellerRows.map(({ id, store_name }) => [store_name, id]));
-
-    const products = [
-      { name: 'Mouse', price: 120, stock: 5, category: 'eletronicos', seller: 'TechBahia' },
-      { name: 'Teclado Mecânico', price: 250, stock: 3, category: 'eletronicos', seller: 'TechBahia' },
-      { name: 'Fone Bluetooth', price: 180, stock: 8, category: 'eletronicos', seller: 'TechBahia' },
-      { name: 'Livro de JavaScript', price: 80, stock: 10, category: 'livros', seller: 'Livraria Sol' },
-      { name: 'Livro de Node.js', price: 95, stock: 6, category: 'livros', seller: 'Livraria Sol' },
-      { name: 'Café Torrado 500g', price: 24.9, stock: 20, category: 'alimentos', seller: 'Empório Nordestino' },
-      { name: 'Camiseta Básica', price: 59.9, stock: 15, category: 'vestuario', seller: 'Empório Nordestino' },
-      { name: 'Jarra Térmica', price: 89.9, stock: 4, category: 'casa', seller: 'Empório Nordestino' },
-    ].map(({ category, seller, ...product }) => ({
-      ...product,
-      category_id: categoryIdByName.get(category),
-      seller_id: sellerIdByName.get(seller),
-    }));
-    await queryInterface.bulkInsert('products', products);
-
-    await queryInterface.bulkInsert('coupons', [
-      { code: 'BEMVINDO10', type: 'percentual', value: 10, expires_at: '2027-06-30T23:59:59-03:00', minimum_value: 50, cumulative: true },
-      { code: 'PDA15', type: 'fixo', value: 15, expires_at: '2027-06-30T23:59:59-03:00', minimum_value: 100, cumulative: true },
-      { code: 'FRETEZERO', type: 'frete', value: 0, expires_at: '2027-06-30T23:59:59-03:00', minimum_value: 150, cumulative: false },
-    ]);
+      if (!tracked.has(initializedKey)) {
+        await queryInterface.bulkInsert(trackingTable, [{ fixture_key: initializedKey }], { transaction });
+      }
+    });
   },
 
   async down(queryInterface) {
-    await queryInterface.bulkDelete('products', {
-      name: ['Mouse', 'Teclado Mecânico', 'Fone Bluetooth', 'Livro de JavaScript', 'Livro de Node.js', 'Café Torrado 500g', 'Camiseta Básica', 'Jarra Térmica'],
-    });
-    await queryInterface.bulkDelete('coupons', { code: ['BEMVINDO10', 'PDA15', 'FRETEZERO'] });
-    await queryInterface.bulkDelete('categories', { name: categories.map(({ name }) => name) });
-    await queryInterface.bulkDelete('sellers', { cnpj: sellers.map(({ cnpj }) => cnpj) });
-    await queryInterface.bulkDelete('customers', { cpf: customers.map(({ cpf }) => cpf) });
-    await queryInterface.bulkDelete('users', {
-      email: ['admin@mercadoagil.com', ...customers.map(({ email }) => email), ...sellers.map(({ email }) => email)],
+    requireDevelopment();
+    const db = queryInterface.sequelize;
+    await db.transaction(async (transaction) => {
+      // Keep new references from appearing while deciding which rows can be deleted.
+      await db.query(`
+        LOCK TABLE seed_demo_records, users, categories, customers, sellers,
+          products, coupons, orders, order_items, order_coupons
+        IN SHARE ROW EXCLUSIVE MODE
+      `, { transaction });
+      const [initialized] = await db.query(
+        'SELECT 1 FROM seed_demo_records WHERE fixture_key = :key',
+        { replacements: { key: initializedKey }, type: QueryTypes.SELECT, transaction },
+      );
+      if (!initialized) {
+        throw new Error('Seed antigo sem registros de origem. Faça backup, aponte DATABASE_URL para um banco de desenvolvimento vazio e rode as migrations e o seed.');
+      }
+
+      await db.query(`
+        DELETE FROM products p USING seed_demo_records seed
+        WHERE p.id = seed.product_id
+          AND NOT EXISTS (SELECT 1 FROM order_items WHERE product_id = p.id);
+
+        DELETE FROM coupons c USING seed_demo_records seed
+        WHERE c.id = seed.coupon_id
+          AND NOT EXISTS (SELECT 1 FROM order_coupons WHERE coupon_id = c.id);
+
+        DELETE FROM categories c USING seed_demo_records seed
+        WHERE c.id = seed.category_id
+          AND NOT EXISTS (SELECT 1 FROM products WHERE category_id = c.id)
+          AND NOT EXISTS (SELECT 1 FROM order_items WHERE category_id = c.id);
+
+        DELETE FROM sellers s USING seed_demo_records seed
+        WHERE s.id = seed.seller_id
+          AND NOT EXISTS (SELECT 1 FROM products WHERE seller_id = s.id);
+
+        DELETE FROM customers c USING seed_demo_records seed
+        WHERE c.id = seed.customer_id
+          AND NOT EXISTS (SELECT 1 FROM orders WHERE customer_id = c.id);
+
+        DELETE FROM users u USING seed_demo_records seed
+        WHERE u.id = seed.user_id
+          AND NOT EXISTS (SELECT 1 FROM sellers WHERE user_id = u.id)
+          AND NOT EXISTS (SELECT 1 FROM customers WHERE user_id = u.id);
+      `, { transaction });
     });
   },
 };
