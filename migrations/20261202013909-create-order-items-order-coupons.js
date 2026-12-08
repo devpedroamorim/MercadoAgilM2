@@ -36,6 +36,21 @@ module.exports = {
       type: 'unique',
       name: 'order_items_order_id_product_id_unique',
     });
+    await queryInterface.addConstraint('order_items', {
+      fields: ['quantity'], type: 'check', where: { quantity: { [Sequelize.Op.gt]: 0 } },
+      name: 'order_items_quantity_positive_check',
+    });
+    await queryInterface.addConstraint('order_items', {
+      fields: ['unit_price'], type: 'check', where: { unit_price: { [Sequelize.Op.gt]: 0 } },
+      name: 'order_items_unit_price_positive_check',
+    });
+    await queryInterface.addConstraint('order_items', {
+      fields: ['tax_amount', 'commission_amount'], type: 'check',
+      where: {
+        tax_amount: { [Sequelize.Op.gte]: 0 }, commission_amount: { [Sequelize.Op.gte]: 0 },
+      },
+      name: 'order_items_amounts_nonnegative_check',
+    });
 
     await queryInterface.createTable('order_coupons', {
       order_id: {

@@ -58,6 +58,28 @@ module.exports = {
       },
       cumulative: { type: Sequelize.BOOLEAN, allowNull: false, defaultValue: false },
     });
+
+    await queryInterface.addConstraint('users', {
+      fields: ['role'], type: 'check', where: { role: ['cliente', 'vendedor', 'admin'] },
+      name: 'users_role_check',
+    });
+    await queryInterface.addConstraint('categories', {
+      fields: ['tax_rate'], type: 'check', where: { tax_rate: { [Sequelize.Op.between]: [0, 1] } },
+      name: 'categories_tax_rate_check',
+    });
+    await queryInterface.addConstraint('categories', {
+      fields: ['commission_rate'], type: 'check', where: { commission_rate: { [Sequelize.Op.between]: [0, 1] } },
+      name: 'categories_commission_rate_check',
+    });
+    await queryInterface.addConstraint('coupons', {
+      fields: ['type'], type: 'check', where: { type: ['percentual', 'fixo', 'frete'] },
+      name: 'coupons_type_check',
+    });
+    await queryInterface.addConstraint('coupons', {
+      fields: ['value', 'minimum_value'], type: 'check',
+      where: { value: { [Sequelize.Op.gte]: 0 }, minimum_value: { [Sequelize.Op.gte]: 0 } },
+      name: 'coupons_values_nonnegative_check',
+    });
   },
 
   async down(queryInterface) {

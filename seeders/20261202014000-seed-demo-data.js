@@ -25,6 +25,10 @@ const categories = [
 
 module.exports = {
   async up(queryInterface) {
+    if (process.env.NODE_ENV !== 'development') {
+      throw new Error('O seeder de demonstração só pode ser executado em NODE_ENV=development.');
+    }
+
     const demoPassword = process.env.SEED_ADMIN_PASSWORD || 'Admin123!';
     const password_hash = await bcrypt.hash(demoPassword, 12);
     const usersToInsert = [
