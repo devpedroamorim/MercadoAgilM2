@@ -1,63 +1,22 @@
 "use strict";
 
-/** @type {import('sequelize-cli').Migration} */
+// A PR #24 ja cria a tabela oficial 'coupons'. Esta migration acrescenta
+// somente a coluna necessaria para exclusao logica, sem criar outra tabela.
 module.exports = {
   async up(queryInterface, Sequelize) {
-    await queryInterface.createTable("cupons", {
-      id: {
-        type: Sequelize.INTEGER,
-        autoIncrement: true,
-        primaryKey: true,
-        allowNull: false,
-      },
-      codigo: {
-        type: Sequelize.STRING,
-        allowNull: false,
-        unique: true,
-      },
-      tipo: {
-        type: Sequelize.ENUM("percentual", "fixo", "frete"),
-        allowNull: false,
-      },
-      valor: {
-        type: Sequelize.DECIMAL(10, 2),
-        allowNull: false,
-      },
-      validade: {
-        type: Sequelize.DATE,
-        allowNull: false,
-      },
-      valorMinimo: {
-        type: Sequelize.FLOAT,
-        allowNull: false,
-        defaultValue: 0,
-      },
-      cumulativo: {
-        type: Sequelize.BOOLEAN,
-        allowNull: false,
-        defaultValue: false,
-      },
-      createdAt: {
-        type: Sequelize.DATE,
-        allowNull: false,
-        defaultValue: Sequelize.literal("CURRENT_TIMESTAMP"),
-      },
-      updatedAt: {
-        type: Sequelize.DATE,
-        allowNull: false,
-        defaultValue: Sequelize.literal("CURRENT_TIMESTAMP"),
-      },
-      deletedAt: {
+    const colunas = await queryInterface.describeTable("coupons");
+    if (!Object.hasOwn(colunas, "deleted_at")) {
+      await queryInterface.addColumn("coupons", "deleted_at", {
         type: Sequelize.DATE,
         allowNull: true,
-      },
-    });
+      });
+    }
   },
 
   async down(queryInterface) {
-    await queryInterface.dropTable("cupons");
-    await queryInterface.sequelize.query(
-      'DROP TYPE IF EXISTS "enum_cupons_tipo";'
-    );
+    const colunas = await queryInterface.describeTable("coupons");
+    if (Object.hasOwn(colunas, "deleted_at")) {
+      await queryInterface.removeColumn("coupons", "deleted_at");
+    }
   },
 };
