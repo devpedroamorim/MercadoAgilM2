@@ -82,7 +82,17 @@ export function initModels(sequelize) {
     expires_at: { type: DataTypes.DATE, allowNull: false },
     minimum_value: { type: DataTypes.DECIMAL(12, 2), allowNull: false, defaultValue: 0, validate: { min: 0 } },
     cumulative: { type: DataTypes.BOOLEAN, allowNull: false, defaultValue: false },
-  }, { tableName: 'coupons', timestamps: false });
+  }, {
+    tableName: 'coupons',
+    timestamps: false,
+    validate: {
+      limitePercentual() {
+        if (this.type === 'percentual' && Number(this.value) > 100) {
+          throw new Error('O valor de um cupom percentual não pode ultrapassar 100.');
+        }
+      },
+    },
+  });
 
   const OrderCoupon = sequelize.define('OrderCoupon', {
     order_id: { type: DataTypes.INTEGER, primaryKey: true, allowNull: false },
