@@ -1,30 +1,23 @@
-import { z } from 'zod';
-import { texto } from './validacoes.js';
+import { z } from "zod";
 
-export const cupomSchema = z
-  .object({
-    codigo: texto('o código')
-      .trim()
-      .min(3, 'O código precisa ter pelo menos 3 letras.')
-      .transform((codigo) => codigo.toUpperCase()),
-    tipo: z.enum(['percentual', 'fixo', 'frete'], {
-      errorMap: () => ({ message: 'Tipo inválido. Use percentual, fixo ou frete.' }),
-    }),
-    valor: z.coerce
-      .number({ invalid_type_error: 'O valor do cupom precisa ser um número.' })
-      .nonnegative('O valor do cupom não pode ser negativo.'),
-    validade: z.coerce
-      .date({ invalid_type_error: 'Validade inválida. Use o formato AAAA-MM-DD.' })
-      .refine((data) => data > new Date(), {
-        message: 'A validade do cupom precisa ser uma data futura.',
-      }),
-    valorMinimo: z.coerce
-      .number({ invalid_type_error: 'O valor mínimo precisa ser um número.' })
-      .nonnegative('O valor mínimo não pode ser negativo.')
-      .default(0),
-    cumulativo: z.boolean().default(false),
-  })
-  .refine((cupom) => cupom.tipo !== 'percentual' || cupom.valor <= 100, {
-    message: 'Cupom percentual não pode passar de 100%.',
-    path: ['valor'],
-  });// Schema Zod do Cupom: valida tipo, valor e validade futura (.refine()).
+export const codigoCupomSchema = z.string().trim().min(3).max(255).toUpperCase();
+export const idCupomSchema = z.string().regex(/^\d+$/)
+  .transform(Number).pipe(z.number().int().positive().max(2147483647));
+
+const dinheiro = z.number().min(0).max(9999999999.99).multipleOf(0.01);
+
+export const cupomSchema = z.strictObject({
+  code: codigoCupomSchema,
+  type: z.enum(["percentual", "fixo", "frete"]),
+  value: dinheiro,
+  expires_at: z.iso.datetime({ offset: true }).transform((data) => new Date(data))
+    .refine((data) => data > new Date(), "A validade precisa ser futura."),
+  minimum_value: dinheiro.default(0),
+  cumulative: z.boolean().default(false),
+}).refine(({ type, value }) => type !== "percentual" || value <= 100, {
+  path: ["value"],
+  message: "Cupom percentual não pode passar de 100%.",
+}).refine(({ type, value }) => type !== "frete" || value === 0, {
+  path: ["value"],
+  message: "Cupom de frete deve ter valor zero.",
+});
