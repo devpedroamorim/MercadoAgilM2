@@ -1,9 +1,9 @@
 import express from "express";
-import { sequelize, modelos } from "./src/models/index.js";
+import { criarAplicacao } from "./src/app.js";
 import { criarModuloAuth } from "./src/factories/auth.factory.js";
 import { criarRouterCupons } from "./src/factories/cupom.express.js";
 import { criarRouterPedidos } from "./src/factories/pedido-oficial.express.js";
-import { criarAplicacao } from "./src/app.js";
+import { sequelize, modelos } from "./src/models/index.js";
 
 const porta = Number(process.env.PORT ?? 3000);
 
