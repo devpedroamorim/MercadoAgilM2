@@ -8,11 +8,8 @@ import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import pg from "pg";
 import { Sequelize } from "sequelize";
-import { criarAplicacao } from "../src/app.js";
-import { criarRouterCupons } from "../src/factories/cupom.express.js";
-import { criarRouterPedidos } from "../src/factories/pedido-oficial.express.js";
+import { criarApi } from "../src/factories/api.factory.js";
 import { initModels } from "../src/models/db/index.js";
-import { gerarTokenAcesso } from "../src/services/token.service.js";
 
 const executar = promisify(execFile);
 const raiz = fileURLToPath(new URL("../", import.meta.url));
@@ -43,7 +40,10 @@ test("Cupons e Pedidos preservam vínculos e fazem rollback em PostgreSQL", {
     await controle.query(`CREATE DATABASE "${nomeBanco}"`);
     bancoCriado = true;
     await dados.connect();
-    const env = { ...process.env, DATABASE_URL: url.href, NODE_ENV: "development" };
+    const senha = "Teste!" + randomBytes(12).toString("hex");
+    const env = {
+      ...process.env, DATABASE_URL: url.href, NODE_ENV: "development", SEED_ADMIN_PASSWORD: senha,
+    };
     for (const comando of ["db:migrate", "db:seed:all"]) {
       await executar(process.execPath, [cli, comando, "--options-path", ".sequelizerc.cjs"], {
         cwd: raiz, env, timeout: 15000,
@@ -51,22 +51,10 @@ test("Cupons e Pedidos preservam vínculos e fazem rollback em PostgreSQL", {
     }
 
     const dependencias = { sequelize, ...initModels(sequelize) };
-    const app = criarAplicacao({
-      rotasPorRecurso: {
-        cupons: criarRouterCupons(dependencias),
-        pedidos: criarRouterPedidos(dependencias),
-      },
-      logger() {},
-    });
+    const app = criarApi(dependencias, { logger() {} });
     servidor = app.listen(0, "127.0.0.1");
     await once(servidor, "listening");
     const base = `http://127.0.0.1:${servidor.address().port}`;
-    const usuarios = (await dados.query("SELECT id, role FROM users ORDER BY id")).rows;
-    const token = (papel) => gerarTokenAcesso({ id: usuarios.find(({ role }) => role === papel).id, papel });
-    const cliente = token("cliente");
-    const admin = token("admin");
-    const vendedor = token("vendedor");
-
     async function chamar(method, path, token, body, status) {
       const headers = { "Content-Type": "application/json" };
       if (token) headers.Authorization = `Bearer ${token}`;
@@ -78,11 +66,21 @@ test("Cupons e Pedidos preservam vínculos e fazem rollback em PostgreSQL", {
       return { status: resposta.status, data };
     }
 
+    async function login(email) {
+      const { data } = await chamar("POST", "/auth/login", undefined, { email, password: senha }, 200);
+      return data.token;
+    }
+    const cliente = await login("ana.souza@exemplo.com");
+    const admin = await login("admin@mercadoagil.com");
+    const vendedor = await login("contato@techbahia.com.br");
+
     const cadastrar = async (code, status = 201) => chamar("POST", "/cupons", admin, {
       code, type: "fixo", value: 15, expires_at: "2099-12-31T23:59:59Z", cumulative: true,
     }, status);
     const excluir = (id, status) => chamar("DELETE", `/cupons/${id}`, admin, undefined, status);
-    const ids = (await dados.query("SELECT id FROM products WHERE name IN ('Mouse', 'Livro de JavaScript')")).rows;
+    const { data: catalogo } = await chamar("GET", "/produtos", undefined, undefined, 200);
+    const ids = catalogo.filter(({ name }) => ["Mouse", "Livro de JavaScript"].includes(name));
+    assert.equal(ids.length, 2);
     const criarPedido = async () => (await chamar("POST", "/pedidos", cliente, {
       items: ids.map(({ id }) => ({ product_id: id, quantity: 1 })),
     }, 201)).data;
@@ -104,6 +102,36 @@ test("Cupons e Pedidos preservam vínculos e fazem rollback em PostgreSQL", {
       "POST", `/pedidos/${aceite.id}/confirmar`, cliente, undefined, 200,
     );
     assert.deepEqual([confirmado.total, confirmado.shipping, confirmado.taxes], [193, 28, 14.4]);
+
+    await chamar("GET", "/relatorios/repasse", undefined, undefined, 401);
+    await chamar("GET", "/relatorios/repasse", cliente, undefined, 403);
+    await chamar("GET", "/relatorios/faturamento", vendedor, undefined, 403);
+    const { data: faturamento } = await chamar("GET", "/relatorios/faturamento", admin, undefined, 200);
+    assert.deepEqual(faturamento, { revenue: 193, order_count: 1, average_ticket: 193 });
+    const { data: repasses } = await chamar("GET", "/relatorios/repasse", admin, undefined, 200);
+    const valoresPorLoja = Object.fromEntries(repasses.map(({ store_name, net_value }) => [store_name, net_value]));
+    assert.deepEqual(valoresPorLoja, { TechBahia: 110.4, "Livraria Sol": 68 });
+    const { data: repasseVendedor } = await chamar("GET", "/relatorios/repasse", vendedor, undefined, 200);
+    assert.equal(repasseVendedor.length, 1);
+    assert.equal(repasseVendedor[0].store_name, "TechBahia");
+    assert.equal(repasseVendedor[0].net_value, 110.4);
+    const { data: porCategoria } = await chamar("GET", "/relatorios/por-categoria", admin, undefined, 200);
+    assert.deepEqual(porCategoria.map(({ category_name, revenue }) => [category_name, revenue]),
+      [["eletronicos", 120], ["livros", 80]]);
+    const { data: top } = await chamar("GET", "/relatorios/top-produtos", admin, undefined, 200);
+    assert.deepEqual(Object.fromEntries(top.map(({ name, quantity_sold }) => [name, quantity_sold])),
+      { Mouse: 1, "Livro de JavaScript": 1 });
+
+    const { data: mouse } = await chamar("GET", `/produtos/${ids.find(({ name }) => name === "Mouse").id}`,
+      undefined, undefined, 200);
+    await chamar("PUT", `/produtos/${mouse.id}`, vendedor, {
+      name: mouse.name, price: 200, stock: mouse.stock, category_id: mouse.category_id,
+    }, 200);
+    const { data: repassesHistoricos } = await chamar("GET", "/relatorios/repasse", admin, undefined, 200);
+    assert.deepEqual(repassesHistoricos, repasses);
+    await chamar("POST", `/pedidos/${aceite.id}/cancelar`, cliente, undefined, 200);
+    const { data: aposCancelamento } = await chamar("GET", "/relatorios/faturamento", admin, undefined, 200);
+    assert.deepEqual(aposCancelamento, { revenue: 0, order_count: 0, average_ticket: 0 });
 
     const primeiro = (await cadastrar("TESTE-RECADASTRO")).data;
     await excluir(primeiro.id, 200);
