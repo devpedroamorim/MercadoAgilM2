@@ -147,4 +147,6 @@ vite.config.ts.timestamp-*
 
 # Turbo Repo
 .turbo
-**
+
+# Backups locais do Windows
+*_old/
