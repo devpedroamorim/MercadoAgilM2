@@ -9,6 +9,7 @@ export function criarRepositorioProduto({
     typeof Product?.findAll !== "function" ||
     typeof Product?.findByPk !== "function" ||
     typeof Product?.create !== "function" ||
+    typeof Product?.update !== "function" ||
     typeof Product?.destroy !== "function" ||
     typeof Seller?.findOne !== "function" ||
     typeof Category?.findByPk !== "function" ||
@@ -65,9 +66,17 @@ export function criarRepositorioProduto({
         },
 
         async atualizarProduto(id, dados) {
-            const produto = await Product.findByPk(id);
-            await produto.update(dados);
-            return formatar(produto);
+            // Atualiza em uma única operação e verifica se o produto ainda existe.
+            const [quantidade, produtos] = await Product.update(dados, {
+                where: { id },
+                returning: true
+            });
+
+            if (quantidade === 0) {
+                return null;
+            }
+
+            return formatar(produtos[0]);
         },
 
         excluirProduto(id) {

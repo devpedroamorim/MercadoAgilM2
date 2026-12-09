@@ -105,7 +105,13 @@ export function criarServicoProduto({
             const produto = validarDados(dados);
             const atual = await buscarDoVendedor(id, usuarioId);
             await validarCategoria(produto.category_id);
-            return atualizarProduto(atual.id, produto);
+            const atualizado = await atualizarProduto(atual.id, produto);
+
+            if (!atualizado) {
+                throw new ErroProduto("Produto não encontrado.", 404);
+            }
+
+            return atualizado;
         },
 
         // excluir um produto
@@ -118,7 +124,11 @@ export function criarServicoProduto({
             }
 
             try {
-                await excluirProduto(atual.id);
+                const removidos = await excluirProduto(atual.id);
+
+                if (removidos === 0) {
+                    throw new ErroProduto("Produto não encontrado.", 404);
+                }
             } catch (erro) {
                 // o banco recusa se um pedido surgir entre a verificação e a exclusão
                 if (erro?.name === "SequelizeForeignKeyConstraintError") {
