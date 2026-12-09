@@ -110,6 +110,7 @@ test("cupons oficiais integram pedidos e protegem a exclusão pelo ID", async (t
   const admin = gerarTokenAcesso({ id: 1, papel: "admin" });
   const comprador = gerarTokenAcesso({ id: 2, papel: "cliente" });
   const outroComprador = gerarTokenAcesso({ id: 3, papel: "cliente" });
+  const vendedor = gerarTokenAcesso({ id: 4, papel: "vendedor" });
   const base = `http://127.0.0.1:${servidor.address().port}`;
   async function chamar(method, path, status, token, dados) {
     const headers = { "Content-Type": "application/json" };
@@ -126,6 +127,9 @@ test("cupons oficiais integram pedidos e protegem a exclusão pelo ID", async (t
   };
   await chamar("GET", "/cupons", 401);
   await chamar("GET", "/cupons", 403, comprador);
+  await chamar("GET", "/cupons", 403, vendedor);
+  await chamar("POST", "/cupons", 403, vendedor, payload);
+  await chamar("DELETE", "/cupons/1", 403, vendedor);
   await chamar("POST", "/cupons", 400, admin, { codigo: "LEGADO" });
   await chamar("POST", "/cupons", 400, admin, { ...payload, type: "frete" });
   const percentual = await chamar("POST", "/cupons", 201, admin, payload);
@@ -139,6 +143,10 @@ test("cupons oficiais integram pedidos e protegem a exclusão pelo ID", async (t
     message: "Cupom excluído com sucesso.",
   });
   await chamar("DELETE", `/cupons/${livre.id}`, 404, admin);
+  const recadastrado = await chamar("POST", "/cupons", 201, admin, { ...payload, code: " livre " });
+  assert.equal(recadastrado.code, "LIVRE");
+  assert.notEqual(recadastrado.id, livre.id);
+  await chamar("DELETE", `/cupons/${recadastrado.id}`, 200, admin);
   assert.equal((await chamar("GET", "/cupons", 200, admin)).length, 2);
 
   const pedido = await chamar("POST", "/pedidos", 201, comprador, {

@@ -16,10 +16,6 @@ export function criarRepositorioCupom({ sequelize, Coupon, OrderCoupon }) {
       return serializarCupom(await Coupon.create(dados, { transaction }));
     },
 
-    async buscarPorCodigo(code, transaction) {
-      return serializarCupom(await Coupon.findOne({ where: { code }, transaction }));
-    },
-
     async listarTodos() {
       return (await Coupon.findAll({ order: [["id", "ASC"]] })).map(serializarCupom);
     },

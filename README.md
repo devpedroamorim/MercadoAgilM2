@@ -63,3 +63,10 @@ Para aplicar as migrations e carregar os dados de demonstração, use:
 npm run db:migrate
 npm run db:seed:all
 ```
+
+## Testes de integração com PostgreSQL
+
+Para incluir os testes de persistência e concorrência em `npm test`, defina
+`PEDIDOS_TEST_DATABASE_URL` com a URL de um PostgreSQL de desenvolvimento
+e uma conta com permissão para criar bancos. O teste cria um banco isolado
+com as migrations e o seeder oficiais e o remove ao concluir.

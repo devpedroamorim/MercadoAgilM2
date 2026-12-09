@@ -10,6 +10,11 @@
 - **Factory**: `src/factories/cupom.factory.js` junta tudo e expõe `configurarRotas(router)`.
 - **Express**: `src/factories/cupom.express.js` cria o router e monta no app.
 
+## Cupons (Issue #8)
+- A API administra cupons em `POST /cupons`, `GET /cupons` e `DELETE /cupons/:id`, com acesso de administrador e os campos do contrato oficial.
+- Use os models `Coupon` e `OrderCoupon` da mesma instância Sequelize. A exclusão física adquire um lock no cupom e verifica `order_coupons` na mesma transação. Qualquer vínculo implica HTTP 409.
+- A carga de demonstração usa o seeder oficial em desenvolvimento. Mantenha o schema da CLI do M1 em `src/schemas/cupomLegadoSchema.js`.
+
 ## Regras de Negócio (Issue #10 - Pedidos)
 - A aplicação de descontos segue a ordem: percentual, fixo, frete. Teto de 30% sobre itens.
 - Cálculo de frete regional e tributos/comissão deve reaproveitar a lógica do M1 (Marketplace.js).

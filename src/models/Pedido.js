@@ -9,7 +9,7 @@ import {
   VALOR_POR_UNIDADE_FRETE,
 } from '../config/regras.js';
 import { erro, ok } from '../services/resposta.js';
-import { arredondar, formatarReal } from './dinheiro.js';
+import { aplicarTaxa, arredondar, formatarReal } from './dinheiro.js';
 
 const soma = (valores) => arredondar(valores.reduce((acc, valor) => acc + valor, 0));
 
@@ -147,7 +147,10 @@ export class Pedido {
   itensDetalhados() {
     return this.#itens.map(({ produto, quantidade }) => {
       const valorBruto = arredondar(produto.preco * quantidade);
-      const comissao = produto.comissaoHistorica ?? arredondar(valorBruto * (produto.taxaComissao ?? COMISSAO[produto.categoria]));
+      const comissao = produto.comissaoHistorica
+        ?? aplicarTaxa(valorBruto, produto.taxaComissao ?? COMISSAO[produto.categoria]);
+      const tributos = produto.tributosHistoricos
+        ?? aplicarTaxa(valorBruto, produto.aliquotaTributos ?? ALIQUOTA_TRIBUTOS[produto.categoria]);
       return {
         produtoId: produto.id,
         nome: produto.nome,
@@ -157,7 +160,7 @@ export class Pedido {
         vendedorCnpj: produto.vendedor.cnpj,
         vendedorNome: produto.vendedor.nomeLoja,
         valorBruto,
-        tributos: produto.tributosHistoricos ?? arredondar(valorBruto * (produto.aliquotaTributos ?? ALIQUOTA_TRIBUTOS[produto.categoria])),
+        tributos,
         comissao,
         repasse: arredondar(valorBruto - comissao),
       };
@@ -167,7 +170,7 @@ export class Pedido {
   calcular() {
     const subtotal = this.#subtotal();
 
-    const teto = arredondar(subtotal * TETO_DESCONTO_PERCENTUAL);
+    const teto = aplicarTaxa(subtotal, TETO_DESCONTO_PERCENTUAL);
     const aplicar = (lista, valorDe, jaDescontado) =>
       lista.reduce(
         (acc, cupom) => {
@@ -183,7 +186,7 @@ export class Pedido {
 
     const percentual = aplicar(
       this.#cupons.filter((c) => c.tipo === 'percentual'),
-      (c) => (subtotal * c.valor) / 100,
+      (c) => aplicarTaxa(subtotal, c.valor / 100),
       0,
     );
     const fixo = aplicar(
