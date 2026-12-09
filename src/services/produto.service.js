@@ -117,7 +117,16 @@ export function criarServicoProduto({
                 throw new ErroProduto("Produto associado a um pedido.", 409);
             }
 
-            await excluirProduto(atual.id);
+            try {
+                await excluirProduto(atual.id);
+            } catch (erro) {
+                // o banco recusa se um pedido surgir entre a verificação e a exclusão
+                if (erro?.name === "SequelizeForeignKeyConstraintError") {
+                    throw new ErroProduto("Produto associado a um pedido.", 409);
+                }
+
+                throw erro;
+            }
         }
     };
 }

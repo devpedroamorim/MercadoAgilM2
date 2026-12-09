@@ -126,3 +126,22 @@ test("excluir: produto inexistente dá 404", async () => {
   const { servico } = montarServico();
   await recusa(servico.excluir("99", "1"), 404);
 });
+
+test("excluir: erro de chave estrangeira do banco vira 409", async () => {
+  const servico = criarServicoProduto({
+    listarProdutos: async () => [],
+    buscarProdutoPorId: async (id) => ({ id, seller_id: 10 }),
+    buscarVendedorPorUsuarioId: async () => ({ id: 10 }),
+    categoriaExiste: async () => true,
+    produtoTemPedidos: async () => false,
+    criarProduto: async (d) => d,
+    atualizarProduto: async (id, d) => d,
+    excluirProduto: async () => {
+      const erro = new Error("violação de chave estrangeira");
+      erro.name = "SequelizeForeignKeyConstraintError";
+      throw erro;
+    }
+  });
+
+  await recusa(servico.excluir("1", "1"), 409);
+});
