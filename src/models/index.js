@@ -1,6 +1,6 @@
 import { sequelize } from "../config/db.js";
-import { definirCupomModel } from "./CupomModel.js";
+import { initModels } from "./db/index.js";
 
-const CupomModel = definirCupomModel(sequelize);
-
-export { sequelize, CupomModel };
+export const modelos = initModels(sequelize);
+export const { Coupon, OrderCoupon: PedidoCupomModel } = modelos;
+export { sequelize };

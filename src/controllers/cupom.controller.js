@@ -40,20 +40,11 @@ export function criarListarCuponsController(listarCupons) {
   });
 }
 
-export function criarBuscarCupomController(buscarCupom) {
-  validarServico(buscarCupom, "buscarCupom");
-
-  return criarHandler(async (req, res) => {
-    const cupom = await buscarCupom(req.params?.codigo);
-    return res.status(200).json(cupom);
-  });
-}
-
 export function criarDeletarCupomController(deletarCupom) {
   validarServico(deletarCupom, "deletarCupom");
 
   return criarHandler(async (req, res) => {
-    const resultado = await deletarCupom(req.params?.codigo);
+    const resultado = await deletarCupom(req.params.id);
     return res.status(200).json(resultado);
   });
 }

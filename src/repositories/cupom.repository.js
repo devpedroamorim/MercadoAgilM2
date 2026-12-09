@@ -1,77 +1,38 @@
-function extrairDados(registro) {
-  if (!registro) {
-    return null;
-  }
+function serializarCupom(registro) {
+  if (!registro) return null;
 
-  return typeof registro.get === "function"
-    ? registro.get({ plain: true })
-    : registro;
-}
-
-function normalizarCodigo(codigo) {
-  return String(codigo ?? "").trim().toUpperCase();
-}
-
-export function criarRepositorioCupom({ sequelize, CupomModel } = {}) {
-  if (
-    typeof sequelize?.transaction !== "function" ||
-    typeof CupomModel?.create !== "function" ||
-    typeof CupomModel?.findOne !== "function" ||
-    typeof CupomModel?.findAll !== "function" ||
-    typeof CupomModel?.destroy !== "function"
-  ) {
-    throw new Error(
-      "Dependências do repositório de cupons inválidas."
-    );
-  }
-
+  const { id, code, type, value, expires_at, minimum_value, cumulative } = registro;
   return {
-    executarTransacao(operacao) {
-      return sequelize.transaction(operacao);
+    id, code, type, value: Number(value), expires_at,
+    minimum_value: Number(minimum_value), cumulative,
+  };
+}
+
+export function criarRepositorioCupom({ sequelize, Coupon, OrderCoupon }) {
+  return {
+    executarTransacao: (operacao) => sequelize.transaction(operacao),
+
+    async criar(dados, transaction) {
+      return serializarCupom(await Coupon.create(dados, { transaction }));
     },
 
-    async criar(dados, transacao) {
-      const opcoes = transacao ? { transaction: transacao } : undefined;
-      const cupom = await CupomModel.create(dados, opcoes);
-
-      return extrairDados(cupom);
-    },
-
-    async buscarPorCodigo(codigo, transacao) {
-      const codigoNormalizado = normalizarCodigo(codigo);
-      if (!codigoNormalizado) {
-        return null;
-      }
-
-      const cupom = await CupomModel.findOne({
-        where: { codigo: codigoNormalizado },
-        ...(transacao ? { transaction: transacao } : {}),
-      });
-
-      return extrairDados(cupom);
+    async buscarPorCodigo(code, transaction) {
+      return serializarCupom(await Coupon.findOne({ where: { code }, transaction }));
     },
 
     async listarTodos() {
-      const cupons = await CupomModel.findAll({
-        order: [["id", "ASC"]],
-      });
-
-      return cupons.map(extrairDados);
+      return (await Coupon.findAll({ order: [["id", "ASC"]] })).map(serializarCupom);
     },
 
-    async deletar(codigo, transacao) {
-      const codigoNormalizado = normalizarCodigo(codigo);
-      if (!codigoNormalizado) {
-        return false;
-      }
+    async deletar(id, transaction) {
+      const cupom = await Coupon.findByPk(id, { transaction, lock: transaction.LOCK.UPDATE });
+      if (!cupom) return "ausente";
 
-      const opcoes = {
-        where: { codigo: codigoNormalizado },
-        ...(transacao ? { transaction: transacao } : {}),
-      };
+      const vinculo = await OrderCoupon.findOne({ where: { coupon_id: id }, transaction });
+      if (vinculo) return "vinculado";
 
-      const removidos = await CupomModel.destroy(opcoes);
-      return removidos > 0;
+      await cupom.destroy({ transaction });
+      return "removido";
     },
   };
 }

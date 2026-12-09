@@ -7,7 +7,7 @@ import { Pedido } from '../models/Pedido.js';
 import { clienteSchema } from '../schemas/clienteSchema.js';
 import { vendedorSchema } from '../schemas/vendedorSchema.js';
 import { produtoSchema } from '../schemas/produtoSchema.js';
-import { cupomSchema } from '../schemas/cupomSchema.js';
+import { cupomSchema } from '../schemas/cupomLegadoSchema.js';
 import { soDigitos, validar } from '../schemas/validacoes.js';
 import { erro, ok } from './resposta.js';
 import { gerarRelatorio } from './relatorios.js';
