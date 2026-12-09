@@ -30,4 +30,4 @@ export const produtoHttpSchema = z.object ({
 }).strict();
 
 // :id da URL chega como texto
-export const idSchema = z.coerce.number().int().positive();
+export const idSchema = z.coerce.number({ error: "ID inválido" }).int("ID inválido").positive("ID inválido");
