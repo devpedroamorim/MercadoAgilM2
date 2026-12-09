@@ -70,3 +70,8 @@ Para incluir os testes de persistência e concorrência em `npm test`, defina
 `PEDIDOS_TEST_DATABASE_URL` com a URL de um PostgreSQL de desenvolvimento
 e uma conta com permissão para criar bancos. O teste cria um banco isolado
 com as migrations e o seeder oficiais e o remove ao concluir.
+
+Para rodar só os cenários da Issue #10, use
+`node --test tests/pedido.estoque.postgres.test.js`. A suíte prepara os pedidos
+diretamente no banco e exercita as rotas de confirmação e cancelamento
+sem chamar as rotas de criação ou aplicação de cupons.

@@ -1,0 +1,161 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { criarRouterPedidos } from "../src/factories/pedido-oficial.express.js";
+import { prepararAmbientePostgres, urlTeste } from "./helpers/ambiente-postgres.js";
+
+test("Issue #10: confirmação e cancelamento com estoque em PostgreSQL", {
+  skip: !urlTeste && "Configure PEDIDOS_TEST_DATABASE_URL para habilitar o teste com banco real.",
+  timeout: 60000,
+}, async (t) => {
+  const { chamar, dados, dependencias, esperarLock, token, usuarios } =
+    await prepararAmbientePostgres(t, (modelos) => ({ pedidos: criarRouterPedidos(modelos) }));
+  const { sequelize } = dependencias;
+  const usuarioCliente = usuarios.find(({ role }) => role === "cliente");
+  const cliente = token("cliente");
+  const trava = 8137029;
+
+  await dados.query(`
+    CREATE FUNCTION teste_esperar_pedido() RETURNS trigger LANGUAGE plpgsql AS $$
+    BEGIN PERFORM pg_advisory_xact_lock(${trava}); RETURN NEW; END $$`);
+  await dados.query(`
+    CREATE FUNCTION teste_falhar_pedido() RETURNS trigger LANGUAGE plpgsql AS $$
+    BEGIN RAISE EXCEPTION 'Falha simulada na atualização do pedido'; END $$`);
+
+  // Os cenários da Issue #10 partem de pedidos abertos preparados no banco.
+  // Assim só dependem das rotas de confirmar e cancelar.
+  const { Customer, Product, Order, OrderItem, Coupon, OrderCoupon } = dependencias;
+  const { id: customerId } = await Customer.findOne({ where: { user_id: usuarioCliente.id } });
+  const catalogo = await Product.findAll({
+    where: { name: ["Mouse", "Livro de JavaScript", "Fone Bluetooth"] },
+  });
+  const mouse = catalogo.find(({ name }) => name === "Mouse");
+  const livro = catalogo.find(({ name }) => name === "Livro de JavaScript");
+  const fone = catalogo.find(({ name }) => name === "Fone Bluetooth");
+
+  const definirEstoque = (produto, stock) => Product.update({ stock }, { where: { id: produto.id } });
+  const estoque = async (produto) => (await Product.findByPk(produto.id)).stock;
+  const statusPedido = async (pedido) => (await Order.findByPk(pedido.id)).status;
+  const confirmar = (pedido, status) =>
+    chamar("POST", `/pedidos/${pedido.id}/confirmar`, cliente, undefined, status);
+  const cancelar = (pedido, status) =>
+    chamar("POST", `/pedidos/${pedido.id}/cancelar`, cliente, undefined, status);
+
+  async function prepararPedido(itens) {
+    return sequelize.transaction(async (transaction) => {
+      const registro = await Order.create({ customer_id: customerId }, { transaction });
+      await OrderItem.bulkCreate(itens.map(({ produto, quantity = 1, tax = 0, commission = 0 }) => ({
+        order_id: registro.id,
+        product_id: produto.id,
+        category_id: produto.category_id,
+        unit_price: produto.price,
+        quantity,
+        tax_amount: tax,
+        commission_amount: commission,
+      })), { transaction });
+      return registro;
+    });
+  }
+
+  await t.test("confirma o pedido de aceite a partir dos itens históricos", async () => {
+    await definirEstoque(mouse, 1);
+    await definirEstoque(livro, 1);
+    const registro = await prepararPedido([
+      { produto: mouse, tax: 14.4, commission: 9.6 },
+      { produto: livro, commission: 12 },
+    ]);
+    const aplicados = await Coupon.findAll({ where: { code: ["BEMVINDO10", "PDA15"] } });
+    await OrderCoupon.bulkCreate(aplicados.map(({ id }) => ({ order_id: registro.id, coupon_id: id })));
+
+    const { data } = await confirmar(registro, 200);
+    assert.deepEqual([data.status, data.total, data.shipping, data.taxes], ["confirmado", 193, 28, 14.4]);
+    assert.deepEqual(await Promise.all([estoque(mouse), estoque(livro)]), [0, 0]);
+  });
+
+  await t.test("duas confirmações concorrentes não consomem a mesma unidade", async () => {
+    await definirEstoque(mouse, 1);
+    const primeiroPedido = await prepararPedido([{ produto: mouse }]);
+    const segundoPedido = await prepararPedido([{ produto: mouse }]);
+    await dados.query(`
+      CREATE TRIGGER teste_esperar_confirmacao BEFORE UPDATE ON orders FOR EACH ROW
+      WHEN (OLD.id = ${primeiroPedido.id} AND NEW.status = 'confirmado')
+      EXECUTE FUNCTION teste_esperar_pedido()`);
+    const confirmacoes = [];
+    let resultados;
+    await dados.query("SELECT pg_advisory_lock($1)", [trava]);
+    try {
+      confirmacoes.push(confirmar(primeiroPedido));
+      await esperarLock(`SELECT 1 FROM pg_locks WHERE locktype = 'advisory' AND objid = ${trava} AND NOT granted`);
+      confirmacoes.push(confirmar(segundoPedido));
+      await esperarLock(`SELECT 1 FROM pg_stat_activity WHERE datname = current_database()
+        AND wait_event_type = 'Lock' AND query LIKE '%products%FOR UPDATE%'`);
+    } finally {
+      await dados.query("SELECT pg_advisory_unlock($1)", [trava]);
+      resultados = await Promise.all(confirmacoes);
+    }
+    assert.deepEqual(resultados.map(({ status }) => status), [200, 409]);
+    assert.equal(await statusPedido(primeiroPedido), "confirmado");
+    assert.equal(await statusPedido(segundoPedido), "aberto");
+    assert.equal(await estoque(mouse), 0);
+  });
+
+  await t.test("cancelamentos concorrentes devolvem o estoque uma vez", async () => {
+    await definirEstoque(mouse, 1);
+    const registro = await prepararPedido([{ produto: mouse }]);
+    await confirmar(registro, 200);
+    const resultados = await Promise.all([cancelar(registro), cancelar(registro)]);
+    assert.deepEqual(resultados.map(({ status }) => status).sort(), [200, 409]);
+    assert.equal(await statusPedido(registro), "cancelado");
+    assert.equal(await estoque(mouse), 1);
+
+    const aberto = await prepararPedido([{ produto: mouse }]);
+    await cancelar(aberto, 200);
+    assert.equal(await statusPedido(aberto), "cancelado");
+    assert.equal(await estoque(mouse), 1);
+  });
+
+  await t.test("falta de vários itens mantém o estoque e o pedido aberto", async () => {
+    await Promise.all([definirEstoque(mouse, 1), definirEstoque(livro, 0), definirEstoque(fone, 2)]);
+    const registro = await prepararPedido([
+      { produto: mouse, quantity: 3 },
+      { produto: livro, quantity: 2 },
+      { produto: fone, quantity: 1 },
+    ]);
+    const { data } = await confirmar(registro, 409);
+    assert.equal(data.erros.length, 2);
+    assert.deepEqual(new Set(data.erros), new Set([
+      "Estoque insuficiente: Mouse (pedido 3, disponível 1)",
+      "Estoque insuficiente: Livro de JavaScript (pedido 2, disponível 0)",
+    ]));
+    assert.equal(await statusPedido(registro), "aberto");
+    assert.deepEqual(await Promise.all([estoque(mouse), estoque(livro), estoque(fone)]), [1, 0, 2]);
+  });
+
+  await t.test("falha na atualização do pedido reverte toda a baixa", async () => {
+    await Promise.all([definirEstoque(mouse, 2), definirEstoque(livro, 2)]);
+    const registro = await prepararPedido([{ produto: mouse }, { produto: livro }]);
+    await dados.query(`
+      CREATE TRIGGER teste_falhar_confirmacao BEFORE UPDATE ON orders FOR EACH ROW
+      WHEN (OLD.id = ${registro.id} AND NEW.status = 'confirmado')
+      EXECUTE FUNCTION teste_falhar_pedido()`);
+    await confirmar(registro, 500);
+    assert.equal(await statusPedido(registro), "aberto");
+    assert.deepEqual(await Promise.all([estoque(mouse), estoque(livro)]), [2, 2]);
+  });
+
+  await t.test("cupom vencido impede a confirmação sem baixar estoque", async () => {
+    await definirEstoque(mouse, 1);
+    const registro = await prepararPedido([{ produto: mouse }]);
+    const expirado = await Coupon.create({
+      code: "TESTE-VENCIDO",
+      type: "fixo",
+      value: 10,
+      expires_at: new Date("2000-01-01T00:00:00Z"),
+    });
+    await OrderCoupon.create({ order_id: registro.id, coupon_id: expirado.id });
+
+    const { data } = await confirmar(registro, 409);
+    assert.deepEqual(data.erros, ["O cupom TESTE-VENCIDO está vencido."]);
+    assert.equal(await statusPedido(registro), "aberto");
+    assert.equal(await estoque(mouse), 1);
+  });
+});
