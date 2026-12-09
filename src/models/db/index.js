@@ -118,8 +118,14 @@ export function initModels(sequelize) {
   Category.hasMany(OrderItem, { as: 'historicalItems', foreignKey: 'category_id' });
   OrderItem.belongsTo(Category, { as: 'category', foreignKey: 'category_id' });
 
-  Order.belongsToMany(Coupon, { as: 'coupons', through: OrderCoupon, foreignKey: 'order_id', otherKey: 'coupon_id' });
-  Coupon.belongsToMany(Order, { as: 'orders', through: OrderCoupon, foreignKey: 'coupon_id', otherKey: 'order_id' });
+  Order.belongsToMany(Coupon, {
+    as: 'coupons', through: OrderCoupon, foreignKey: 'order_id', otherKey: 'coupon_id',
+    onDelete: 'RESTRICT', onUpdate: 'CASCADE',
+  });
+  Coupon.belongsToMany(Order, {
+    as: 'orders', through: OrderCoupon, foreignKey: 'coupon_id', otherKey: 'order_id',
+    onDelete: 'RESTRICT', onUpdate: 'CASCADE',
+  });
 
   return { User, Customer, Seller, Category, Product, Order, OrderItem, Coupon, OrderCoupon };
 }

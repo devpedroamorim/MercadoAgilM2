@@ -63,6 +63,7 @@ test("cupons exigem administrador e preservam vínculos de pedidos", async (t) =
   const base = `http://127.0.0.1:${servidor.address().port}/cupons`;
   const admin = gerarTokenAcesso({ id: 1, papel: "admin" });
   const cliente = gerarTokenAcesso({ id: 2, papel: "cliente" });
+  const vendedor = gerarTokenAcesso({ id: 3, papel: "vendedor" });
 
   async function chamar(method, sufixo, status, token, dados) {
     const headers = { "Content-Type": "application/json" };
@@ -83,6 +84,9 @@ test("cupons exigem administrador e preservam vínculos de pedidos", async (t) =
   await chamar("GET", "", 403, cliente);
   await chamar("POST", "", 403, cliente, dados);
   await chamar("DELETE", "/1", 403, cliente);
+  await chamar("GET", "", 403, vendedor);
+  await chamar("POST", "", 403, vendedor, dados);
+  await chamar("DELETE", "/1", 403, vendedor);
   assert.deepEqual(await chamar("GET", "", 200, admin), []);
   await chamar("POST", "", 400, admin, { codigo: "LEGADO" });
   await chamar("POST", "", 400, admin, { ...dados, type: "frete" });
@@ -103,4 +107,7 @@ test("cupons exigem administrador e preservam vínculos de pedidos", async (t) =
   assert.equal(cupons.has(cadastrado.id), false);
   assert.deepEqual(await chamar("GET", "", 200, admin), [vinculado]);
   await chamar("DELETE", `/${cadastrado.id}`, 404, admin);
+  const recadastrado = await chamar("POST", "", 201, admin, { ...dados, code: " bemvindo10 " });
+  assert.equal(recadastrado.code, cadastrado.code);
+  assert.notEqual(recadastrado.id, cadastrado.id);
 });
