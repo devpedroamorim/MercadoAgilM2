@@ -25,7 +25,7 @@ export function criarPedidoController(servico) {
         // POST /pedidos
         criar: criarHandler(async (req, res) => {
             const pedido = await servico.criar(req.body, req.usuario.id);
-            return res.status(201),json(pedidos);
+            return res.status(201).json(pedido);
         }),
 
         // GET /pedidos
