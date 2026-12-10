@@ -1,8 +1,9 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { criarServicoProduto, ErroProduto } from "../src/services/produto.service.js";
+import { criarRepositorioProduto } from "../src/repositories/produto.repository.js";
 
-function montarServico() {
+function montarServico(substituicoes = {}) {
     const chamadas = { criar: [], atualizar: [], excluir: [] };
 
   const servico = criarServicoProduto({
@@ -23,7 +24,9 @@ function montarServico() {
     },
     excluirProduto: async (id) => {
       chamadas.excluir.push(id);
-    }
+      return 1;
+    },
+    ...substituicoes
   });
 
   return { servico, chamadas };
@@ -144,4 +147,51 @@ test("excluir: erro de chave estrangeira do banco vira 409", async () => {
   });
 
   await recusa(servico.excluir("1", "1"), 409);
+});
+
+test("atualizar: produto removido durante a operação dá 404", async () => {
+  const { servico } = montarServico({
+    atualizarProduto: async () => null
+  });
+  await recusa(servico.atualizar("1", dadosValidos, "1"), 404);
+});
+
+test("excluir: nenhuma linha removida durante a operação dá 404", async () => {
+  const { servico } = montarServico({
+    excluirProduto: async () => 0
+  });
+  await recusa(servico.excluir("1", "1"), 404);
+});
+
+function montarRepositorio(atualizar) {
+  return criarRepositorioProduto({
+    Product: {
+      findAll: async () => [],
+      findByPk: async () => { throw new Error("Consulta redundante"); },
+      create: async () => null,
+      update: atualizar,
+      destroy: async () => 0
+    },
+    Seller: { findOne: async () => null },
+    Category: { findByPk: async () => null },
+    OrderItem: { count: async () => 0 }
+  });
+}
+
+test("repositório: atualização retorna o produto atualizado sem nova consulta", async () => {
+  const registro = { id: 1, seller_id: 10, ...dadosValidos, price: "120.00" };
+  const repositorio = montarRepositorio(async (dados, opcoes) => {
+    assert.deepEqual(dados, dadosValidos);
+    assert.deepEqual(opcoes, { where: { id: 1 }, returning: true });
+    return [1, [registro]];
+  });
+
+  assert.deepEqual(await repositorio.atualizarProduto(1, dadosValidos), {
+    ...registro, price: 120
+  });
+});
+
+test("repositório: atualização sem registros afetados retorna null", async () => {
+  const repositorio = montarRepositorio(async () => [0, []]);
+  assert.equal(await repositorio.atualizarProduto(1, dadosValidos), null);
 });
