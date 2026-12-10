@@ -1,9 +1,10 @@
 import express from "express";
 import { criarAplicacao } from "./src/app.js";
 import { sequelize } from "./src/config/db.js";
-import { criarModuloAuth } from "./src/factories/auth.factory.js";
-import { criarRouterCupons } from "./src/factories/cupom.express.js";
 import { initModels } from "./src/models/db/index.js";
+import { criarModuloAuth } from "./src/factories/auth.factory.js";
+import { criarModuloProduto } from "./src/factories/produto.factory.js";
+import { criarRouterCupons } from "./src/factories/cupom.express.js";
 
 const porta = Number(process.env.PORT ?? 3000);
 
@@ -11,12 +12,22 @@ if (!Number.isInteger(porta) || porta < 0 || porta > 65535) {
   throw new RangeError("PORT precisa ser um número entre 0 e 65535.");
 }
 
-const dependencias = { sequelize, ...initModels(sequelize) };
-const auth = express.Router();
-criarModuloAuth(dependencias).configurarRotas(auth);
+// Os models são criados uma única vez e compartilhados pelos módulos.
+const models = initModels(sequelize);
+const dependencias = { sequelize, ...models };
+
+const rotasAuth = express.Router();
+criarModuloAuth(dependencias).configurarRotas(rotasAuth);
+
+const rotasProdutos = express.Router();
+criarModuloProduto(models).configurarRotas(rotasProdutos);
 
 const app = criarAplicacao({
-  rotasPorRecurso: { auth, cupons: criarRouterCupons(dependencias) },
+  rotasPorRecurso: {
+    auth: rotasAuth,
+    produtos: rotasProdutos,
+    cupons: criarRouterCupons(dependencias)
+  }
 });
 
 const servidor = app.listen(porta, () => {
