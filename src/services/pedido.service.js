@@ -14,6 +14,14 @@ export class ErroPedido extends Error {
     }
 }
 
+// Violação de chave estrangeira: algo referenciado (produto, cliente, cupom, pedido) foi removido entre a leitura e a gravação.
+function ehViolacaoDeChaveEstrangeira(erro) {
+  return (
+    erro?.name === "SequelizeForeignKeyConstraintError" ||
+    erro?.parent?.code === "23503"
+  );
+}
+
 const somar = (valores) => arredondar(valores.reduce((acc, valor) => acc + valor, 0));
 
 // Formato das listagens (GET /pedidos).
@@ -90,6 +98,19 @@ export function criarServicoPedido({
 
   const validarId = (id) => validar(idSchema, id, "ID inválido.");
 
+    // Troca o erro de chave estrangeira do banco por um 409 claro (e não um 500).
+  async function traduzirChaveEstrangeira(operacao, mensagem) {
+    try {
+      return await operacao();
+    } catch (erro) {
+      if (ehViolacaoDeChaveEstrangeira(erro)) {
+        throw new ErroPedido(mensagem, 409);
+      }
+
+      throw erro;
+    }
+  }
+
   // o token traz users.id, o pedido usa customers.id
   async function obterCliente(usuarioId) {
     const cliente = await buscarClientePorUsuarioId(usuarioId);
@@ -159,19 +180,22 @@ export function criarServicoPedido({
             uf: cliente.state
         });
 
-        const pedido = await executarTransacao((transacao) =>
-        criarPedido(
-            {
-                customer_id: cliente.id,
-                status: "aberto",
-                subtotal,
-                discount,
-                shipping,
-                total,
-                items: itens
-            },
-            transacao
-            )
+        const pedido = await traduzirChaveEstrangeira(
+            () => executarTransacao((transacao) =>
+                criarPedido(
+                    {
+                        customer_id: cliente.id,
+                        status: "aberto",
+                        subtotal,
+                        discount,
+                        shipping,
+                        total,
+                        items: itens 
+                    },
+                    transacao
+                )
+            ),
+            "Produto ou cliente removido durante a criação do pedido."
         );
 
         return paraDetalhe(pedido);
@@ -207,7 +231,7 @@ export function criarServicoPedido({
         const cliente = await obterCliente(usuarioId);
 
         // a trava da linha do pedido impede que duas requisições simultâneas ultrapassem o limite de cupons
-        const pedido = await executarTransacao(async (transacao) => {
+        const pedido = await traduzirChaveEstrangeira(() => executarTransacao(async (transacao) => {
             const atual = await buscarPedidoPorId(pedidoId, { transacao, travar: true });
 
             if (!atual) {
@@ -222,7 +246,7 @@ export function criarServicoPedido({
                 throw new ErroPedido("Só é possível aplicar cupom em pedido aberto.", 409);
             }
 
-            const cupom = await buscarCupomPorCodigo(code, transacao);
+            const cupom = await buscarCupomPorCodigo(code, { transacao, travar: true });
 
             if(!cupom) {
                 throw new ErroPedido("Cupom não encontrado.", 404);
@@ -249,7 +273,7 @@ export function criarServicoPedido({
                 { pedidoId: atual.id, cupomId: cupom.id, valores },
                 transacao
             );
-        });
+        }), "Cupom ou pedido removido durante a aplicação do cupom.");
 
         return paraDetalhe(pedido);
     }

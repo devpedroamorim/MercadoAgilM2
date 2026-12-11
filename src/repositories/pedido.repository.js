@@ -172,10 +172,11 @@ export function criarRepositorioPedido({
 
         buscarPedidoPorId,
 
-        async buscarCupomPorCodigo(codigo, transacao) {
+        async buscarCupomPorCodigo(codigo, { transacao, travar = false } = {}) {
             const cupom = await Coupon.findOne({
                 where: { code: codigo },
-                transaction: transacao
+                transaction: transacao,
+                lock: travar && transacao ? transacao.LOCK.UPDATE : undefined
             });
 
             return cupom ? formatarCupom(cupom) : null;

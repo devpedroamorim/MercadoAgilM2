@@ -21,9 +21,9 @@ const PRODUTOS = [
 const CLIENTES = { 1: { id: 1, state: "BA" }, 2: { id: 2, state: "SP" } };
 
 // Banco de mentira, com registro das chamadas importantes.
-function montarServico() {
+function montarServico({ falhas = {} } = {}) {
   const pedidos = new Map();
-  const chamadas = { criarPedido: [], buscarComTrava: [], transacoes: 0 };
+  const chamadas = { criarPedido: [], buscarComTrava: [], cupomComTrava: [], transacoes: 0 };
 
   const servico = criarServicoPedido({
     executarTransacao: async (operacao) => {
@@ -33,6 +33,7 @@ function montarServico() {
     buscarClientePorUsuarioId: async (usuarioId) => CLIENTES[usuarioId] ?? null,
     buscarProdutosPorIds: async (ids) => PRODUTOS.filter((p) => ids.includes(p.id)),
     criarPedido: async (dados) => {
+      if (falhas.criarPedido) throw falhas.criarPedido;
       chamadas.criarPedido.push(dados);
       const pedido = { id: pedidos.size + 1, coupons: [], ...dados };
       pedidos.set(pedido.id, pedido);
@@ -45,8 +46,12 @@ function montarServico() {
       if (opcoes.travar) chamadas.buscarComTrava.push(id);
       return pedidos.get(id) ?? null;
     },
-    buscarCupomPorCodigo: async (codigo) => CUPONS[codigo] ?? null,
+    buscarCupomPorCodigo: async (codigo, opcoes = {}) => {
+      if (opcoes.travar) chamadas.cupomComTrava.push(codigo);
+      return CUPONS[codigo] ?? null;
+    },
     adicionarCupomAoPedido: async ({ pedidoId, cupomId, valores }) => {
+      if (falhas.adicionarCupomAoPedido) throw falhas.adicionarCupomAoPedido;
       const pedido = pedidos.get(pedidoId);
       pedido.coupons.push(Object.values(CUPONS).find((c) => c.id === cupomId));
       Object.assign(pedido, {
@@ -222,6 +227,15 @@ test("aplicarCupom: usa transação e trava a linha do pedido", async () => {
   assert.deepEqual(chamadas.buscarComTrava, [1]);
 });
 
+test("aplicarCupom: trava a linha do cupom dentro da transação", async () => {
+  const { servico, chamadas } = montarServico();
+  await servico.criar(corpo, "1");
+
+  await servico.aplicarCupom("1", { code: "BEMVINDO10" }, "1");
+
+  assert.deepEqual(chamadas.cupomComTrava, ["BEMVINDO10"]);
+});
+
 test("aplicarCupom: cupom repetido dá 409", async () => {
   const { servico } = montarServico();
   await servico.criar(corpo, "1");
@@ -310,4 +324,30 @@ test("as respostas não expõem dados privados", async () => {
   for (const privado of ["cpf", "password", "email", "tax_amount", "commission_amount"]) {
     assert.equal(resposta.includes(privado), false, privado);
   }
+});
+
+// Erro parecido com o que o Sequelize lança quando o PostgreSQL recusa a FK.
+const erroDeChaveEstrangeira = () => {
+  const erro = new Error("violates foreign key constraint");
+  erro.name = "SequelizeForeignKeyConstraintError";
+  return erro;
+};
+
+test("criar: chave estrangeira violada (produto removido na hora) dá 409, não 500", async () => {
+  const { servico } = montarServico({ falhas: { criarPedido: erroDeChaveEstrangeira() } });
+  await recusa(servico.criar(corpo, "1"), 409);
+});
+
+test("aplicarCupom: chave estrangeira violada (cupom removido na hora) dá 409, não 500", async () => {
+  const { servico } = montarServico({ falhas: { adicionarCupomAoPedido: erroDeChaveEstrangeira() } });
+  await servico.criar(corpo, "1");
+  await recusa(servico.aplicarCupom("1", { code: "PDA15" }, "1"), 409);
+});
+
+test("erros inesperados do banco continuam subindo (viram 500)", async () => {
+  const { servico } = montarServico({ falhas: { criarPedido: new Error("falha qualquer") } });
+  await assert.rejects(servico.criar(corpo, "1"), (erro) => {
+    assert.equal(erro instanceof ErroPedido, false);
+    return true;
+  });
 });
