@@ -4,6 +4,7 @@ import { sequelize } from "./src/config/db.js";
 import { initModels } from "./src/models/db/index.js";
 import { criarModuloAuth } from "./src/factories/auth.factory.js";
 import { criarModuloProduto } from "./src/factories/produto.factory.js";
+import { criarModuloPedido } from "./src/factories/pedido.factory.js";
 import { criarRouterCupons } from "./src/factories/cupom.express.js";
 
 const porta = Number(process.env.PORT ?? 3000);
@@ -22,10 +23,14 @@ criarModuloAuth(dependencias).configurarRotas(rotasAuth);
 const rotasProdutos = express.Router();
 criarModuloProduto(models).configurarRotas(rotasProdutos);
 
+const rotasPedidos = express.Router();
+criarModuloPedido(dependencias).configurarRotas(rotasPedidos);
+
 const app = criarAplicacao({
   rotasPorRecurso: {
     auth: rotasAuth,
     produtos: rotasProdutos,
+    pedidos: rotasPedidos,
     cupons: criarRouterCupons(dependencias)
   }
 });
