@@ -144,6 +144,13 @@ test("criar: pedido vazio, quantidade inválida e produto repetido dão 400", as
   );
 });
 
+test("criar: subtotal fora do limite monetário dá 400 sem tentar gravar", async () => {
+  const { servico, chamadas } = montarServico();
+  await recusa(servico.criar({ items: [{ product_id: 1, quantity: 100_000_000 }] }, "1"), 400);
+  assert.equal(chamadas.transacoes, 0);
+  assert.equal(chamadas.criarPedido.length, 0);
+});
+
 test("criar: produto inexistente dá 404 e nada é gravado", async () => {
   const { servico, chamadas } = montarServico();
   await recusa(servico.criar({ items: [{ product_id: 99, quantity: 1 }] }, "1"), 404);

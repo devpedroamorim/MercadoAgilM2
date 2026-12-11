@@ -71,28 +71,30 @@ export function criarRepositorioPedido({
 
     //Detalhe completo do pedido, com "travar", bloqueia a linha do pedido até o fim da transação
     async function buscarPedidoPorId(id, { transacao, travar = false } = {}) {
-        const pedido = await Order.findByPk(id, {
-            transaction: transacao,
-            lock: travar && transacao ? transacao.LOCK.UPDATE : undefined
-        });
-
-        if (!pedido) {
-            return null;
+        if (travar && transacao) {
+            // Depois de aguardar a trava, o SELECT abaixo já vê as alterações confirmadas.
+            const bloqueado = await Order.findByPk(id, {
+                attributes: ["id"],
+                transaction: transacao,
+                lock: transacao.LOCK.UPDATE
+            });
+            if (!bloqueado) return null;
         }
 
-        const itens = await OrderItem.findAll({
-            where: { order_id: id },
-            order: [["id", "ASC"]],
+        const pedido = await Order.findByPk(id, {
+            include: [
+                { model: OrderItem, as: "items" },
+                { model: Coupon, as: "coupons", through: { attributes: [] } }
+            ],
+            order: [
+                [{ model: OrderItem, as: "items" }, "id", "ASC"],
+                [{ model: Coupon, as: "coupons" }, "id", "ASC"]
+            ],
             transaction: transacao
         });
-
-        const cupons = await pedido.getCoupons({
-            order: [["id", "ASC"]],
-            joinTableAttributes: [],
-            transaction: transacao
-        });
-
-        return formatarPedido(pedido, itens, cupons);
+        if (!pedido) return null;
+        const dados = simples(pedido);
+        return formatarPedido(dados, dados.items, dados.coupons);
     }
 
     // LISTAGENS só precisam do tributo de cada ite para somar as taxes

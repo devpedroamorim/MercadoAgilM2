@@ -36,6 +36,12 @@ test("calcularItens: tributo e comissão incidem sobre a linha inteira", () => {
   assert.equal(itens[0].unit_price, 120);
 });
 
+test("calcularItens arredonda meio centavo para cima em tributos e comissões", () => {
+  const [item] = calcularItens([{ ...mouse, unit_price: 80.30, tax_rate: 0.05, commission_rate: 0.05 }]);
+  assert.equal(item.tax_amount, 4.02);
+  assert.equal(item.commission_amount, 4.02);
+});
+
 test("calcularSubtotal soma preço vezes quantidade", () => {
   assert.equal(calcularSubtotal(calcularItens([{ ...mouse, quantity: 3 }, livro])), 440);
 });

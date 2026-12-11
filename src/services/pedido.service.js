@@ -23,6 +23,7 @@ function ehViolacaoDeChaveEstrangeira(erro) {
 }
 
 const somar = (valores) => arredondar(valores.reduce((acc, valor) => acc + valor, 0));
+const LIMITE_MONETARIO = 9_999_999_999.99; // DECIMAL(12,2)
 
 // Formato das listagens (GET /pedidos).
 function paraResumo(pedido) {
@@ -179,6 +180,9 @@ export function criarServicoPedido({
             itens,
             uf: cliente.state
         });
+        if ([subtotal, discount, shipping, total].some((valor) => !Number.isFinite(valor) || valor > LIMITE_MONETARIO)) {
+            throw new ErroPedido("O valor do pedido excede o limite permitido.", 400);
+        }
 
         const pedido = await traduzirChaveEstrangeira(
             () => executarTransacao((transacao) =>
