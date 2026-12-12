@@ -186,7 +186,11 @@ export class Pedido {
 
     const percentual = aplicar(
       this.#cupons.filter((c) => c.tipo === 'percentual'),
-      (c) => aplicarTaxa(subtotal, c.valor / 100),
+      // O CLI aceita percentuais com mais de duas casas. Nesse caso, como no M1,
+      // arredondamos apenas o desconto monetário no acumulador acima.
+      (c) => Number(c.valor.toFixed(2)) === c.valor
+        ? aplicarTaxa(subtotal, c.valor / 100)
+        : (subtotal * c.valor) / 100,
       0,
     );
     const fixo = aplicar(
