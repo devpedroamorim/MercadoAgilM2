@@ -117,9 +117,18 @@ Terceira Forma Normal. As justificativas e relações estão detalhadas em
 
 O M2 reaproveita e adapta as regras de cálculo, validação e fluxo de pedidos
 do sistema MercadoÁgil M1. O diagnóstico do sistema herdado está em
-[docs/diagnostico.md](docs/diagnostico.md). Os documentos versionados nesta
-revisão não identificam nominalmente a autoria original do M1; confirmar e
-completar esses créditos com o material original antes da entrega final.
+[docs/diagnostico.md](docs/diagnostico.md). Conforme os créditos do
+[README original do M1](https://github.com/gabipinheiro-dev/MercadoAgil/blob/main/README.md):
+
+| Colaborador M1 | Contribuição registrada |
+| --- | --- |
+| Gabrielle | README e regras |
+| Daniel | Schemas Zod |
+| Allen | Seed e validação |
+| Pedro | Modelos básicos e estoque |
+| Paulo | Pedido base e cálculos |
+| João | Marketplace |
+| Sky | Relatórios, menu e index |
 
 Contribuições do M2, conforme a divisão do squad:
 
