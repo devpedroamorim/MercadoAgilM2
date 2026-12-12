@@ -1,5 +1,5 @@
 import { FRETE_GRATIS_ACIMA, MAX_CUPONS_POR_PEDIDO, REGIAO_POR_UF, TAXA_FRETE_POR_REGIAO, TETO_DESCONTO_PERCENTUAL, VALOR_POR_UNIDADE_FRETE } from "../config/regras.js";
-import { arredondar, formatarReal } from "../models/dinheiro.js";
+import { aplicarTaxa, arredondar, formatarReal } from "../models/dinheiro.js";
 
 const soma = (valores) => arredondar(valores.reduce((acc, valor) => acc + valor, 0));
 const ESCALA_TAXA = 10000n; // As taxas são armazenadas com quatro casas decimais.
@@ -50,7 +50,7 @@ export function calcularValores({ itens, cupons = [], uf }) {
     const subtotal = calcularSubtotal(itens);
 
     // definir o teto de descontos
-    const teto = arredondar(subtotal * TETO_DESCONTO_PERCENTUAL);
+    const teto = aplicarTaxa(subtotal, TETO_DESCONTO_PERCENTUAL);
 
     const aplicar = (lista, valorDe, jaDescontado) => lista.reduce((acumulado, cupom) => {
         const folga = arredondar(Math.min(teto, subtotal) - acumulado);
@@ -60,7 +60,7 @@ export function calcularValores({ itens, cupons = [], uf }) {
 
     const descontoPercentual = aplicar(
         cupons.filter((cupom) => cupom.type === "percentual"), 
-        (cupom) => ( subtotal * cupom.value ) / 100, 
+        (cupom) => aplicarTaxa(subtotal, cupom.value / 100),
         0
     );
 

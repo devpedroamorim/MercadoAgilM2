@@ -1,6 +1,8 @@
 import { criarPedidoSchema, aplicarCupomSchema } from "../schemas/pedido.schema.js";
 import { idSchema } from "../schemas/produtoSchema.js";
+import { REGIAO_POR_UF } from "../config/regras.js";
 import { arredondar } from "../models/dinheiro.js";
+import { Pedido } from "../models/Pedido.js";
 import { calcularItens, calcularSubtotal, calcularValores, validarCupons } from "./pedido.calculo.js";
 
 // aceita uma mensagem ou lista (o contrato devolve todos os problemas)
@@ -69,8 +71,9 @@ export function criarServicoPedido({
   listarPedidosDoCliente,
   buscarPedidoPorId,
   buscarCupomPorCodigo,
-  adicionarCupomAoPedido
-} = {}) {
+  adicionarCupomAoPedido,
+  atualizarPedido
+} = {}, { bloquearEstoque } = {}) {
   const operacoes = [
     executarTransacao,
     buscarClientePorUsuarioId,
@@ -140,7 +143,69 @@ export function criarServicoPedido({
     }
   }
 
+  async function movimentarPedido(id, usuarioId, operacao) {
+    const pedidoId = validarId(id);
+    const cliente = await obterCliente(usuarioId);
+
+    return executarTransacao(async (transacao) => {
+        const atual = await buscarPedidoPorId(pedidoId, { transacao, travar: true });
+        if (!atual) {
+            throw new ErroPedido("Pedido não encontrado.", 404);
+        }
+        if (String(atual.customer_id) !== String(cliente.id)) {
+            throw new ErroPedido("Esse pedido pertence a outro cliente.", 403);
+        }
+
+        const confirma = operacao === "confirmar";
+        const movimentaEstoque = confirma ? atual.status === "aberto" : atual.status === "confirmado";
+        const estoque = await bloquearEstoque(movimentaEstoque ? atual.items : [], transacao);
+        const pedido = Pedido.reidratar({
+            id: atual.id,
+            status: atual.status,
+            cliente: { id: cliente.id, regiao: REGIAO_POR_UF[cliente.state] },
+            itens: atual.items.map((item) => ({
+                quantidade: item.quantity,
+                produto: {
+                    id: item.product_id,
+                    nome: estoque.nomeProduto(item.product_id),
+                    preco: item.unit_price,
+                    vendedor: {},
+                    tributosHistoricos: item.tax_amount,
+                    comissaoHistorica: item.commission_amount,
+                },
+            })),
+            cupons: atual.coupons.map((cupom) => ({
+                id: cupom.id,
+                codigo: cupom.code,
+                tipo: cupom.type,
+                valor: cupom.value,
+                validade: cupom.expires_at,
+                valorMinimo: cupom.minimum_value,
+                cumulativo: cupom.cumulative,
+            })),
+        });
+
+        const resultado = confirma ? pedido.confirmar(estoque) : pedido.cancelar(estoque);
+        if (!resultado.ok) {
+            throw new ErroPedido(resultado.erros, 409);
+        }
+
+        const alteracoes = { status: pedido.status };
+        if (confirma) {
+            const { subtotal, descontos, frete, total } = resultado.dados.valores;
+            Object.assign(alteracoes, { subtotal, discount: descontos.total, shipping: frete.cobrado, total });
+        }
+
+        await estoque.salvarAlteracoes();
+        await atualizarPedido(pedidoId, alteracoes, transacao);
+        return confirma ? paraDetalhe({ ...atual, ...alteracoes }) : resultado.dados;
+    });
+  }
+
   return {
+    confirmar: (id, usuarioId) => movimentarPedido(id, usuarioId, "confirmar"),
+    cancelar: (id, usuarioId) => movimentarPedido(id, usuarioId, "cancelar"),
+
     async criar(dados, usuarioId) {
         // validar o corpo (o cliente envia só product_id e quantity)
         const corpo = validar(criarPedidoSchema, dados, "Dados de pedido inválidos.");

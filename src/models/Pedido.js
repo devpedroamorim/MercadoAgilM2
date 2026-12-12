@@ -1,3 +1,4 @@
+import { CupomDesconto } from './CupomDesconto.js';
 import {
   ALIQUOTA_TRIBUTOS,
   COMISSAO,
@@ -8,7 +9,7 @@ import {
   VALOR_POR_UNIDADE_FRETE,
 } from '../config/regras.js';
 import { erro, ok } from '../services/resposta.js';
-import { arredondar, formatarReal } from './dinheiro.js';
+import { aplicarTaxa, arredondar, formatarReal } from './dinheiro.js';
 
 const soma = (valores) => arredondar(valores.reduce((acc, valor) => acc + valor, 0));
 
@@ -21,6 +22,36 @@ export class Pedido {
   constructor(id, cliente) {
     this.id = id;
     this.cliente = cliente;
+  }
+
+  static reidratar({ id, cliente, status = 'aberto', itens = [], cupons = [] }) {
+    if (!['aberto', 'confirmado', 'cancelado'].includes(status)) {
+      throw new Error(`Status de pedido inválido: ${status}`);
+    }
+
+    const pedido = new Pedido(id, cliente);
+    pedido.#status = status;
+    pedido.#itens = Array.isArray(itens)
+      ? itens.map(({ produto, quantidade }) => ({ produto, quantidade }))
+      : [];
+    pedido.#cupons = Array.isArray(cupons)
+      ? cupons.map((cupom) => {
+          if (typeof cupom?.estaValido === 'function') {
+            return cupom;
+          }
+
+          const instancia = new CupomDesconto({
+            ...cupom,
+            validade: new Date(cupom.validade),
+          });
+          if (cupom?.id !== undefined) {
+            instancia.id = cupom.id;
+          }
+          return instancia;
+        })
+      : [];
+
+    return pedido;
   }
 
   get status() {
@@ -116,7 +147,10 @@ export class Pedido {
   itensDetalhados() {
     return this.#itens.map(({ produto, quantidade }) => {
       const valorBruto = arredondar(produto.preco * quantidade);
-      const comissao = arredondar(valorBruto * COMISSAO[produto.categoria]);
+      const comissao = produto.comissaoHistorica
+        ?? aplicarTaxa(valorBruto, produto.taxaComissao ?? COMISSAO[produto.categoria]);
+      const tributos = produto.tributosHistoricos
+        ?? aplicarTaxa(valorBruto, produto.aliquotaTributos ?? ALIQUOTA_TRIBUTOS[produto.categoria]);
       return {
         produtoId: produto.id,
         nome: produto.nome,
@@ -126,7 +160,7 @@ export class Pedido {
         vendedorCnpj: produto.vendedor.cnpj,
         vendedorNome: produto.vendedor.nomeLoja,
         valorBruto,
-        tributos: arredondar(valorBruto * ALIQUOTA_TRIBUTOS[produto.categoria]),
+        tributos,
         comissao,
         repasse: arredondar(valorBruto - comissao),
       };
@@ -136,7 +170,7 @@ export class Pedido {
   calcular() {
     const subtotal = this.#subtotal();
 
-    const teto = arredondar(subtotal * TETO_DESCONTO_PERCENTUAL);
+    const teto = aplicarTaxa(subtotal, TETO_DESCONTO_PERCENTUAL);
     const aplicar = (lista, valorDe, jaDescontado) =>
       lista.reduce(
         (acc, cupom) => {
@@ -152,7 +186,7 @@ export class Pedido {
 
     const percentual = aplicar(
       this.#cupons.filter((c) => c.tipo === 'percentual'),
-      (c) => (subtotal * c.valor) / 100,
+      (c) => aplicarTaxa(subtotal, c.valor / 100),
       0,
     );
     const fixo = aplicar(

@@ -48,6 +48,14 @@ export function criarPedidoController(servico) {
                 req.usuario.id
             );
             return res.status(200).json(pedido);
+        }),
+
+        confirmar: criarHandler(async (req, res) => {
+            return res.status(200).json(await servico.confirmar(req.params.id, req.usuario.id));
+        }),
+
+        cancelar: criarHandler(async (req, res) => {
+            return res.status(200).json(await servico.cancelar(req.params.id, req.usuario.id));
         })
     };
 }
