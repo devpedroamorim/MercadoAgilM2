@@ -13,7 +13,7 @@ export function tratarErroHttp(erro, req, res, next) {
 
   if (Number.isInteger(status) && status >= 400 && status < 500) {
     return res.status(status).json({
-      erros: erro.erros ?? [erro.message || "Requisição inválida."]
+      erros: [erro.message || "Requisição inválida."]
     });
   }
 

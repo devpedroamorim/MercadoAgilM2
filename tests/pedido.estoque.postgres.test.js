@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { criarRouterPedidos } from "../src/factories/pedido-oficial.express.js";
+import { Router } from "express";
+import { criarModuloPedido } from "../src/factories/pedido.factory.js";
+import { gerarTokenAcesso } from "../src/services/token.service.js";
 import { prepararAmbientePostgres, urlTeste } from "./helpers/ambiente-postgres.js";
 
 test("Issue #10: confirmação e cancelamento com estoque em PostgreSQL", {
@@ -8,7 +10,11 @@ test("Issue #10: confirmação e cancelamento com estoque em PostgreSQL", {
   timeout: 60000,
 }, async (t) => {
   const { chamar, dados, dependencias, esperarLock, token, usuarios } =
-    await prepararAmbientePostgres(t, (modelos) => ({ pedidos: criarRouterPedidos(modelos) }));
+    await prepararAmbientePostgres(t, (modelos) => {
+      const pedidos = Router();
+      criarModuloPedido(modelos).configurarRotas(pedidos);
+      return { pedidos };
+    });
   const { sequelize } = dependencias;
   const usuarioCliente = usuarios.find(({ role }) => role === "cliente");
   const cliente = token("cliente");
@@ -69,6 +75,40 @@ test("Issue #10: confirmação e cancelamento com estoque em PostgreSQL", {
     const { data } = await confirmar(registro, 200);
     assert.deepEqual([data.status, data.total, data.shipping, data.taxes], ["confirmado", 193, 28, 14.4]);
     assert.deepEqual(await Promise.all([estoque(mouse), estoque(livro)]), [0, 0]);
+  });
+
+  await t.test("confirma e cancela um pedido criado pelas rotas da main", async () => {
+    await Promise.all([definirEstoque(mouse, 1), definirEstoque(livro, 1)]);
+    const { data: registro } = await chamar("POST", "/pedidos", cliente, {
+      items: [mouse, livro].map(({ id }) => ({ product_id: id, quantity: 1 })),
+    }, 201);
+    for (const code of ["BEMVINDO10", "PDA15"]) {
+      await chamar("POST", `/pedidos/${registro.id}/cupons`, cliente, { code }, 200);
+    }
+
+    const { data: confirmado } = await confirmar(registro, 200);
+    assert.deepEqual([confirmado.total, confirmado.shipping, confirmado.taxes], [193, 28, 14.4]);
+    assert.deepEqual(await Promise.all([estoque(mouse), estoque(livro)]), [0, 0]);
+    await cancelar(registro, 200);
+    const { data: cancelado } = await chamar("GET", `/pedidos/${registro.id}`, cliente, undefined, 200);
+    assert.deepEqual([cancelado.status, cancelado.total, cancelado.shipping, cancelado.taxes],
+      ["cancelado", 193, 28, 14.4]);
+    assert.deepEqual(await Promise.all([estoque(mouse), estoque(livro)]), [1, 1]);
+  });
+
+  await t.test("somente o cliente dono do pedido pode confirmar ou cancelar", async () => {
+    await definirEstoque(mouse, 1);
+    const registro = await prepararPedido([{ produto: mouse }]);
+    const outro = usuarios.find(({ id, role }) => id !== usuarioCliente.id && role === "cliente");
+    const outroCliente = gerarTokenAcesso({ id: outro.id, papel: "cliente" });
+    for (const operacao of ["confirmar", "cancelar"]) {
+      const rota = `/pedidos/${registro.id}/${operacao}`;
+      await chamar("POST", rota, undefined, undefined, 401);
+      await chamar("POST", rota, token("admin"), undefined, 403);
+      await chamar("POST", rota, outroCliente, undefined, 403);
+    }
+    assert.equal(await statusPedido(registro), "aberto");
+    assert.equal(await estoque(mouse), 1);
   });
 
   await t.test("duas confirmações concorrentes não consomem a mesma unidade", async () => {

@@ -1,301 +1,209 @@
-import { REGIAO_POR_UF } from "../config/regras.js";
-import { Pedido } from "../models/Pedido.js";
-import { criarRepositorioEstoque } from "./estoque.repository.js";
-
-function extrairDados(registro) {
-  if (!registro) {
-    return null;
-  }
-
-  return typeof registro.get === "function"
-    ? registro.get({ plain: true })
-    : registro;
-}
-
-function mapearItensParaDominio(itens = []) {
-  return itens.map((registro) => {
-    const item = extrairDados(registro);
-
-    return {
-      produto: {
-        id: item.produtoId,
-        nome: item.produtoNome,
-        preco: Number(item.precoUnitario),
-        categoria: item.categoria,
-        vendedor: {
-          cnpj: item.vendedorCnpj,
-          nomeLoja: item.vendedorNome,
-        },
-      },
-      quantidade: item.quantidade,
-    };
-  });
-}
-
-function mapearCuponsParaDominio(dadosPedido) {
-  if (Array.isArray(dadosPedido.pedidoCupons)) {
-    return dadosPedido.pedidoCupons
-      .map((registro) => {
-        const pc = extrairDados(registro);
-        return pc?.cupom ? extrairDados(pc.cupom) : pc;
-      })
-      .filter(Boolean);
-  }
-
-  if (Array.isArray(dadosPedido.cupons)) {
-    return dadosPedido.cupons.map(extrairDados).filter(Boolean);
-  }
-
-  return [];
-}
-
-function construirClienteDominio(dadosPedido, clienteFornecido) {
-  if (clienteFornecido) {
-    return clienteFornecido;
-  }
-
-  if (dadosPedido.cliente) {
-    const c = extrairDados(dadosPedido.cliente);
-    return {
-      ...c,
-      regiao: c.regiao ?? (c.uf ? REGIAO_POR_UF[c.uf] : undefined),
-    };
-  }
-
-  return {
-    id: dadosPedido.clienteId,
-    nome: `Cliente #${dadosPedido.clienteId}`,
-  };
-}
-
-function extrairLinhasAtualizadas(resultado) {
-  if (typeof resultado === "number") {
-    return resultado;
-  }
-
-  if (Array.isArray(resultado)) {
-    return typeof resultado[0] === "number" ? resultado[0] : 0;
-  }
-
-  return 0;
-}
-
 export function criarRepositorioPedido({
-  sequelize,
-  PedidoModel,
-  ItemPedidoModel,
-  PedidoCupomModel,
-  CupomModel,
-  EstoqueModel,
-} = {}) {
-  if (
-    typeof sequelize?.transaction !== "function" ||
-    typeof PedidoModel?.findOne !== "function" ||
-    typeof PedidoModel?.create !== "function" ||
-    typeof PedidoModel?.update !== "function" ||
-    typeof ItemPedidoModel?.findAll !== "function" ||
-    typeof ItemPedidoModel?.bulkCreate !== "function" ||
-    typeof PedidoCupomModel?.bulkCreate !== "function" ||
-    !CupomModel ||
-    !EstoqueModel
-  ) {
-    throw new Error("Dependências do repositório de pedidos inválidas.");
-  }
-
-  const repositorioEstoque = criarRepositorioEstoque({
     sequelize,
-    EstoqueModel,
-  });
-
-  function comTransacao(transacao, operacao) {
-    if (transacao) {
-      return operacao(transacao);
+    Customer,
+    Product,
+    Category,
+    Order,
+    OrderItem,
+    Coupon,
+    OrderCoupon
+} = {}) {
+    if (
+        typeof sequelize?.transaction !== "function" ||
+        typeof Customer?.findOne !== "function" ||
+        typeof Product?.findAll !== "function" ||
+        typeof Category?.findAll !== "function" ||
+        typeof Order?.create !== "function" ||
+        typeof OrderItem?.bulkCreate !== "function" ||
+        typeof Coupon?.findOne !== "function" ||
+        typeof OrderCoupon?.create !== "function"
+    ) {
+        throw new Error("Dependências de repositório de pedidos inválidas.");
     }
 
-    return sequelize.transaction(operacao);
-  }
+    // Aceita instâncias Sequelize e objetos comuns usados nos testes
+    const simples = (registro) =>
+        typeof registro?.get === "function" ? registro.get({ plain: true }) : registro;
 
-  async function persistirItensECupons(pedidoId, pedidoPuro, transacao) {
-    const detalhes = pedidoPuro.itensDetalhados();
-    if (detalhes.length > 0) {
-      await ItemPedidoModel.bulkCreate(
-        detalhes.map((item) => ({
-          pedidoId,
-          produtoId: item.produtoId,
-          produtoNome: item.nome,
-          categoria: item.categoria,
-          quantidade: item.quantidade,
-          precoUnitario: item.precoUnitario,
-          vendedorCnpj: item.vendedorCnpj,
-          vendedorNome: item.vendedorNome,
-        })),
-        { transaction: transacao }
-      );
+    //DECIMAL tem o costume de chegar do PostgreSQL como texto, por isso o Number
+    function formatarItem(item) {
+        const dados = simples(item);
+
+        return {
+            product_id: dados.product_id,
+            category_id: dados.category_id,
+            quantity: dados.quantity,
+            unit_price: Number(dados.unit_price),
+            tax_amount: Number(dados.tax_amount),
+            commission_amount: Number(dados.commission_amount)
+        };
     }
 
-    const cuponsComId = (pedidoPuro.cupons ?? []).filter(
-      (cupom) => cupom?.id !== undefined && cupom?.id !== null
-    );
-    if (cuponsComId.length > 0) {
-      await PedidoCupomModel.bulkCreate(
-        cuponsComId.map((cupom) => ({
-          pedidoId,
-          cupomId: cupom.id,
-        })),
-        { transaction: transacao }
-      );
-    }
-  }
+    function formatarCupom(cupom) {
+        const dados = simples(cupom);
 
-  return {
-    executarTransacao(operacao) {
-      return sequelize.transaction(operacao);
-    },
-
-    async buscarPorId(id, transacao, { cliente } = {}) {
-      const registro = await PedidoModel.findOne({
-        where: { id },
-        include: [
-          { model: ItemPedidoModel, as: "itens" },
-          {
-            model: PedidoCupomModel,
-            as: "pedidoCupons",
-            include: [{ model: CupomModel, as: "cupom" }],
-          },
-        ],
-        ...(transacao ? { transaction: transacao } : {}),
-      });
-
-      if (!registro) {
-        return null;
-      }
-
-      const dados = extrairDados(registro);
-
-      return Pedido.reidratar({
-        id: dados.id,
-        cliente: construirClienteDominio(dados, cliente),
-        status: dados.status,
-        itens: mapearItensParaDominio(dados.itens ?? []),
-        cupons: mapearCuponsParaDominio(dados),
-      });
-    },
-
-    async salvar(pedidoPuro, transacao) {
-      if (!pedidoPuro) {
-        throw new Error("Pedido inválido para persistência.");
-      }
-
-      return comTransacao(transacao, async (t) => {
-        const calculo = pedidoPuro.calcular();
-        const existente =
-          pedidoPuro.id !== undefined && pedidoPuro.id !== null
-            ? await PedidoModel.findOne({
-                where: { id: pedidoPuro.id },
-                transaction: t,
-              })
-            : null;
-
-        if (!existente) {
-          const clienteId = pedidoPuro.cliente?.id ?? pedidoPuro.clienteId;
-          const criado = extrairDados(
-            await PedidoModel.create(
-              {
-                ...(pedidoPuro.id !== undefined && pedidoPuro.id !== null
-                  ? { id: pedidoPuro.id }
-                  : {}),
-                clienteId,
-                status: pedidoPuro.status,
-                total: calculo.total,
-                frete: calculo.frete.cobrado,
-                tributos: calculo.tributos,
-              },
-              { transaction: t }
-            )
-          );
-
-          await persistirItensECupons(criado.id, pedidoPuro, t);
-          return criado;
-        }
-
-        await PedidoModel.update(
-          {
-            status: pedidoPuro.status,
-            total: calculo.total,
-            frete: calculo.frete.cobrado,
-            tributos: calculo.tributos,
-          },
-          {
-            where: { id: pedidoPuro.id },
-            transaction: t,
-          }
-        );
-
-        return extrairDados(
-          await PedidoModel.findOne({
-            where: { id: pedidoPuro.id },
-            transaction: t,
-          })
-        );
-      });
-    },
-
-    async cancelarPedido(id, transacao) {
-      return comTransacao(transacao, async (t) => {
-        const registro = await PedidoModel.findOne({
-          where: { id },
-          transaction: t,
-          lock: t.LOCK?.UPDATE ?? "UPDATE",
-        });
-
-        const dados = extrairDados(registro);
-        if (!dados || dados.status !== "confirmado") {
-          return false;
-        }
-
-        const resultadoUpdate = await PedidoModel.update(
-          { status: "cancelado" },
-          {
-            where: { id, status: "confirmado" },
-            transaction: t,
-          }
-        );
-
-        if (extrairLinhasAtualizadas(resultadoUpdate) === 0) {
-          return false;
-        }
-
-        const itensRegistro = await ItemPedidoModel.findAll({
-          where: { pedidoId: id },
-          order: [["produtoId", "ASC"]],
-          transaction: t,
-        });
-
-        const itensDominio = mapearItensParaDominio(itensRegistro);
-        if (itensDominio.length > 0) {
-          const pedidoReidratado = Pedido.reidratar({
+        return {
             id: dados.id,
-            cliente: construirClienteDominio(dados),
-            status: "confirmado",
-            itens: itensDominio,
-          });
+            code: dados.code,
+            type: dados.type,
+            value: Number(dados.value),
+            expires_at: new Date(dados.expires_at),
+            minimum_value: Number(dados.minimum_value),
+            cumulative: dados.cumulative
+        };
+    }
 
-          const saldos = await repositorioEstoque.buscarEBloquearEstoque(
-            itensDominio,
-            t
-          );
-          const adaptador = repositorioEstoque.criarAdaptadorSincrono(saldos);
+    function formatarPedido(pedido, itens, cupons = []) {
+        const dados = simples(pedido);
 
-          const cancelamento = pedidoReidratado.cancelar(adaptador);
-          if (!cancelamento.ok) {
-            throw new Error(cancelamento.erros.join("; "));
-          }
+        return {
+            id: dados.id,
+            customer_id: dados.customer_id,
+            status: dados.status,
+            subtotal: Number(dados.subtotal),
+            discount: Number(dados.discount),
+            shipping: Number(dados.shipping),
+            total: Number(dados.total),
+            items: itens.map(formatarItem),
+            coupons: cupons.map(formatarCupom)
+        };
+    }
 
-          await adaptador.salvarAlteracoes(t);
+    //Detalhe completo do pedido, com "travar", bloqueia a linha do pedido até o fim da transação
+    async function buscarPedidoPorId(id, { transacao, travar = false } = {}) {
+        if (travar && transacao) {
+            // Depois de aguardar a trava, o SELECT abaixo já vê as alterações confirmadas.
+            const bloqueado = await Order.findByPk(id, {
+                attributes: ["id"],
+                transaction: transacao,
+                lock: transacao.LOCK.UPDATE
+            });
+            if (!bloqueado) return null;
         }
 
-        return true;
-      });
-    },
-  };
+        const pedido = await Order.findByPk(id, {
+            include: [
+                { model: OrderItem, as: "items" },
+                { model: Coupon, as: "coupons", through: { attributes: [] } }
+            ],
+            order: [
+                [{ model: OrderItem, as: "items" }, "id", "ASC"],
+                [{ model: Coupon, as: "coupons" }, "id", "ASC"]
+            ],
+            transaction: transacao
+        });
+        if (!pedido) return null;
+        const dados = simples(pedido);
+        return formatarPedido(dados, dados.items, dados.coupons);
+    }
+
+    // LISTAGENS só precisam do tributo de cada ite para somar as taxes
+    async function listar(where) {
+        const pedidos = await Order.findAll({
+            where,
+            include: [{ model: OrderItem, as: "items", attributes: ["tax_amount"] }],
+            order: [["id", "ASC"]]
+        });
+
+        return pedidos.map((pedido) => formatarPedido(pedido, simples(pedido).items));
+    }
+
+    return {
+        executarTransacao(operacao) {
+            return sequelize.transaction(operacao);
+        },
+
+        // o token traz users.id, o pedido usar customers.id
+        async buscarClientePorUsuarioId(usuarioId) {
+            const cliente = await Customer.findOne({
+                where: { user_id: usuarioId },
+                attributes: ["id", "state"]
+            });
+
+            if(!cliente) {
+                return null;
+            }
+
+            const dados = simples(cliente);
+            return { id: dados.id, state: dados.state };
+        },
+
+        // Preço e taxas vêm do banco (a categoria guarda tributo e comissao)
+        async buscarProdutosPorIds(ids) {
+            const produtos = await Product.findAll({
+                where: { id: ids },
+                include: [
+                    {
+                        model: Category,
+                        as: "category",
+                        attributes: ["tax_rate", "commission_rate"]
+                    }
+                ]
+            });
+
+            return produtos.map((produto) => {
+                const dados = simples(produto);
+
+                return {
+                    id: dados.id,
+                    price: Number(dados.price),
+                    category_id: dados.category_id,
+                    tax_rate: Number(dados.category.tax_rate),
+                    commission_rate: Number(dados.category.commission_rate)
+                };
+            });
+        },
+
+        async criarPedido({ items, ...cabecalho }, transacao) {
+            const pedido = await Order.create(cabecalho, { transaction: transacao });
+
+            await OrderItem.bulkCreate(
+                items.map((item) => ({ ...item, order_id: pedido.id })), { transaction: transacao }
+            );
+
+            return buscarPedidoPorId(pedido.id, { transacao });
+        },
+
+        listarPedidos() {
+            return listar();
+        },
+
+        listarPedidosDoCliente(clienteId) {
+            return listar({ customer_id: clienteId });
+        },
+
+        buscarPedidoPorId,
+
+        atualizarPedido(id, dados, transacao) {
+            return Order.update(dados, { where: { id }, transaction: transacao });
+        },
+
+        async buscarCupomPorCodigo(codigo, { transacao, travar = false } = {}) {
+            const cupom = await Coupon.findOne({
+                where: { code: codigo },
+                transaction: transacao,
+                lock: travar && transacao ? transacao.LOCK.UPDATE : undefined
+            });
+
+            return cupom ? formatarCupom(cupom) : null;
+        },
+
+        async adicionarCupomAoPedido({ pedidoId, cupomId, valores }, transacao) {
+            await OrderCoupon.create(
+                { order_id: pedidoId, coupon_id: cupomId },
+                { transaction: transacao }  
+            );
+
+            await Order.update(
+                {
+                    discount: valores.discount,
+                    shipping: valores.shipping,
+                    total: valores.total
+                },
+                { where: { id: pedidoId }, transaction: transacao }
+            );
+
+            return buscarPedidoPorId(pedidoId, { transacao });
+        }
+    };
 }

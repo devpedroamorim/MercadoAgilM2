@@ -1,66 +1,38 @@
-import { criarRepositorioEstoque } from "../repositories/estoque.repository.js";
 import { criarRepositorioPedido } from "../repositories/pedido.repository.js";
-import {
-  criarServicoBuscarPedido,
-  criarServicoCancelarPedido,
-  criarServicoConfirmarPedido,
-  criarServicoCriarPedido,
-} from "../services/pedido.service.js";
+import { criarRepositorioEstoque } from "../repositories/estoque.repository.js";
+import { criarServicoPedido } from "../services/pedido.service.js";
+import { criarPedidoController } from "../controllers/pedido.controller.js";
 import { configurarRotasPedido } from "../routes/pedido.routes.js";
 
+// monta os componentes de pedidos
 export function criarModuloPedido({
-  sequelize,
-  PedidoModel,
-  ItemPedidoModel,
-  PedidoCupomModel,
-  CupomModel,
-  EstoqueModel,
+    sequelize,
+    Customer,
+    Product,
+    Category,
+    Order,
+    OrderItem,
+    Coupon,
+    OrderCoupon
 } = {}) {
-  const repositorioPedido = criarRepositorioPedido({
-    sequelize,
-    PedidoModel,
-    ItemPedidoModel,
-    PedidoCupomModel,
-    CupomModel,
-    EstoqueModel,
-  });
+    const repositorio = criarRepositorioPedido({
+        sequelize,
+        Customer,
+        Product,
+        Category,
+        Order,
+        OrderItem,
+        Coupon,
+        OrderCoupon
+    });
 
-  const repositorioEstoque = criarRepositorioEstoque({
-    sequelize,
-    EstoqueModel,
-  });
+    const estoque = criarRepositorioEstoque({ Product });
+    const servico = criarServicoPedido(repositorio, estoque);
+    const controller = criarPedidoController(servico);
 
-  const criarPedido = criarServicoCriarPedido({
-    repositorioPedido,
-    repositorioEstoque,
-    sequelize,
-  });
-  const buscarPedido = criarServicoBuscarPedido({ repositorioPedido });
-  const confirmarPedido = criarServicoConfirmarPedido({
-    repositorioPedido,
-    repositorioEstoque,
-    sequelize,
-  });
-  const cancelarPedido = criarServicoCancelarPedido({
-    repositorioPedido,
-    sequelize,
-  });
-
-  return {
-    criarPedido,
-    buscarPedido,
-    confirmarPedido,
-    cancelarPedido,
-
-    configurarRotas(router) {
-      return configurarRotasPedido(router, {
-        servicos: {
-          criarPedido,
-          buscarPedido,
-          confirmarPedido,
-          cancelarPedido,
-        },
-      });
-    },
-  };
+    return {
+        configurarRotas(router) {
+            return configurarRotasPedido(router, controller);
+        }
+    };
 }

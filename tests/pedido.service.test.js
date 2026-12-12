@@ -1,381 +1,360 @@
-import test from "node:test";
+import { test } from "node:test";
 import assert from "node:assert/strict";
-import { Op } from "sequelize";
+import { criarServicoPedido, ErroPedido } from "../src/services/pedido.service.js";
 
-import {
-  ErroPedido,
-  criarServicoBuscarPedido,
-  criarServicoCancelarPedido,
-  criarServicoConfirmarPedido,
-  criarServicoCriarPedido,
-} from "../src/services/pedido.service.js";
-import { criarRepositorioPedido } from "../src/repositories/pedido.repository.js";
-import { criarRepositorioEstoque } from "../src/repositories/estoque.repository.js";
-import { Cliente } from "../src/models/Cliente.js";
+const futuro = new Date("2030-01-01T00:00:00-03:00");
+const passado = new Date("2020-01-01T00:00:00-03:00");
 
-function criarAmbienteTeste({ estoqueInicial = {}, cuponsIniciais = [] } = {}) {
+const CUPONS = {
+  BEMVINDO10: { id: 1, code: "BEMVINDO10", type: "percentual", value: 10, expires_at: futuro, minimum_value: 50, cumulative: true },
+  PDA15: { id: 2, code: "PDA15", type: "fixo", value: 15, expires_at: futuro, minimum_value: 100, cumulative: true },
+  FRETEZERO: { id: 3, code: "FRETEZERO", type: "frete", value: 0, expires_at: futuro, minimum_value: 150, cumulative: false },
+  VELHO: { id: 4, code: "VELHO", type: "fixo", value: 5, expires_at: passado, minimum_value: 500, cumulative: true }
+};
+
+const PRODUTOS = [
+  { id: 1, price: 120, category_id: 1, tax_rate: 0.12, commission_rate: 0.08 },
+  { id: 2, price: 80, category_id: 2, tax_rate: 0, commission_rate: 0.15 }
+];
+
+// Usuário 1 = cliente 1 (BA); usuário 2 = cliente 2 (SP); os demais não têm perfil.
+const CLIENTES = { 1: { id: 1, state: "BA" }, 2: { id: 2, state: "SP" } };
+
+// Banco de mentira, com registro das chamadas importantes.
+function montarServico({ falhas = {} } = {}) {
   const pedidos = new Map();
-  const itensPedido = [];
-  const pedidoCupons = [];
-  const clientes = new Map();
-  const cupons = new Map(cuponsIniciais.map((c) => [c.id, { ...c }]));
-  const estoques = new Map(
-    Object.entries(estoqueInicial).map(([id, qtd]) => [Number(id), qtd])
-  );
+  const chamadas = { criarPedido: [], buscarComTrava: [], cupomComTrava: [], transacoes: 0 };
 
-  let seqPedido = 1;
-  let seqItem = 1;
-  let seqPedidoCupom = 1;
-
-  const sequelize = {
-    async transaction(operacao) {
-      const tx = {
-        LOCK: { UPDATE: "UPDATE" },
-        reverter: [],
-      };
-
-      try {
-        return await operacao(tx);
-      } catch (erro) {
-        for (const desfazer of tx.reverter.reverse()) {
-          desfazer();
-        }
-        throw erro;
-      }
+  const servico = criarServicoPedido({
+    executarTransacao: async (operacao) => {
+      chamadas.transacoes += 1;
+      return operacao("transacao");
     },
-  };
-
-  const PedidoModel = {
-    async findOne({ where, include }) {
-      const registro = pedidos.get(where.id);
-      if (!registro) return null;
-
-      const resultado = { ...registro };
-      if (Array.isArray(include)) {
-        resultado.itens = itensPedido
-          .filter((i) => i.pedidoId === registro.id)
-          .map((i) => ({ ...i }));
-        resultado.pedidoCupons = pedidoCupons
-          .filter((pc) => pc.pedidoId === registro.id)
-          .map((pc) => ({
-            ...pc,
-            cupom: cupons.get(pc.cupomId) ? { ...cupons.get(pc.cupomId) } : null,
-          }));
-        resultado.cliente = clientes.get(registro.clienteId) ?? null;
-      }
-
-      return {
-        get({ plain }) {
-          return plain ? { ...resultado } : resultado;
-        },
-      };
+    buscarClientePorUsuarioId: async (usuarioId) => CLIENTES[usuarioId] ?? null,
+    buscarProdutosPorIds: async (ids) => PRODUTOS.filter((p) => ids.includes(p.id)),
+    criarPedido: async (dados) => {
+      if (falhas.criarPedido) throw falhas.criarPedido;
+      chamadas.criarPedido.push(dados);
+      const pedido = { id: pedidos.size + 1, coupons: [], ...dados };
+      pedidos.set(pedido.id, pedido);
+      return pedido;
     },
-
-    async create(dados, { transaction } = {}) {
-      const id = dados.id ?? seqPedido++;
-      const registro = { ...dados, id };
-      pedidos.set(id, registro);
-      transaction?.reverter.push(() => pedidos.delete(id));
-      return {
-        get({ plain }) {
-          return plain ? { ...registro } : registro;
-        },
-      };
+    listarPedidos: async () => [...pedidos.values()],
+    listarPedidosDoCliente: async (clienteId) =>
+      [...pedidos.values()].filter((p) => p.customer_id === clienteId),
+    buscarPedidoPorId: async (id, opcoes = {}) => {
+      if (opcoes.travar) chamadas.buscarComTrava.push(id);
+      return pedidos.get(id) ?? null;
     },
-
-    async update(valores, { where, transaction } = {}) {
-      const registro = pedidos.get(where.id);
-      if (!registro) return [0];
-      if (where.status !== undefined && registro.status !== where.status) {
-        return [0];
-      }
-      const anterior = { ...registro };
-      Object.assign(registro, valores);
-      transaction?.reverter.push(() => pedidos.set(where.id, anterior));
-      return [1];
+    buscarCupomPorCodigo: async (codigo, opcoes = {}) => {
+      if (opcoes.travar) chamadas.cupomComTrava.push(codigo);
+      return CUPONS[codigo] ?? null;
     },
-  };
-
-  const ItemPedidoModel = {
-    async findAll({ where }) {
-      return itensPedido
-        .filter((i) => i.pedidoId === where.pedidoId)
-        .map((i) => ({ get: ({ plain }) => (plain ? { ...i } : i) }));
-    },
-
-    async bulkCreate(lista, { transaction } = {}) {
-      const inseridos = lista.map((item) => ({ id: seqItem++, ...item }));
-      itensPedido.push(...inseridos);
-      transaction?.reverter.push(() => {
-        for (const item of inseridos) {
-          const idx = itensPedido.indexOf(item);
-          if (idx >= 0) itensPedido.splice(idx, 1);
-        }
+    adicionarCupomAoPedido: async ({ pedidoId, cupomId, valores }) => {
+      if (falhas.adicionarCupomAoPedido) throw falhas.adicionarCupomAoPedido;
+      const pedido = pedidos.get(pedidoId);
+      pedido.coupons.push(Object.values(CUPONS).find((c) => c.id === cupomId));
+      Object.assign(pedido, {
+        discount: valores.discount,
+        shipping: valores.shipping,
+        total: valores.total
       });
-      return inseridos;
-    },
-  };
-
-  const PedidoCupomModel = {
-    async bulkCreate(lista, { transaction } = {}) {
-      const inseridos = lista.map((pc) => ({ id: seqPedidoCupom++, ...pc }));
-      pedidoCupons.push(...inseridos);
-      transaction?.reverter.push(() => {
-        for (const pc of inseridos) {
-          const idx = pedidoCupons.indexOf(pc);
-          if (idx >= 0) pedidoCupons.splice(idx, 1);
-        }
-      });
-      return inseridos;
-    },
-  };
-
-  const CupomModel = {};
-
-  const EstoqueModel = {
-    async findAll({ where }) {
-      const ids = Array.isArray(where.produtoId)
-        ? where.produtoId
-        : [where.produtoId];
-      return ids
-        .filter((id) => estoques.has(id))
-        .map((id) => ({
-          get: ({ plain }) =>
-            plain ? { produtoId: id, quantidade: estoques.get(id) } : { produtoId: id },
-        }));
-    },
-
-    async decrement(_campo, { by, where, transaction }) {
-      const atual = estoques.get(where.produtoId) ?? 0;
-      const min = where.quantidade?.[Op.gte] ?? 0;
-      if (atual < min || atual - by < 0) return [[], 0];
-      estoques.set(where.produtoId, atual - by);
-      transaction?.reverter.push(() => estoques.set(where.produtoId, atual));
-      return [[{ produtoId: where.produtoId, quantidade: atual - by }], 1];
-    },
-
-    async increment(_campo, { by, where, transaction }) {
-      const atual = estoques.get(where.produtoId) ?? 0;
-      estoques.set(where.produtoId, atual + by);
-      transaction?.reverter.push(() => estoques.set(where.produtoId, atual));
-      return [[{ produtoId: where.produtoId, quantidade: atual + by }], 1];
-    },
-  };
-
-  const repositorioPedido = criarRepositorioPedido({
-    sequelize,
-    PedidoModel,
-    ItemPedidoModel,
-    PedidoCupomModel,
-    CupomModel,
-    EstoqueModel,
+      return pedido;
+    }
   });
 
-  const repositorioEstoque = criarRepositorioEstoque({
-    sequelize,
-    EstoqueModel,
-  });
-
-  return {
-    pedidos,
-    estoques,
-    clientes,
-    criarPedido: criarServicoCriarPedido({
-      repositorioPedido,
-      repositorioEstoque,
-      sequelize,
-    }),
-    confirmarPedido: criarServicoConfirmarPedido({
-      repositorioPedido,
-      repositorioEstoque,
-      sequelize,
-    }),
-    cancelarPedido: criarServicoCancelarPedido({
-      repositorioPedido,
-      sequelize,
-    }),
-    buscarPedido: criarServicoBuscarPedido({ repositorioPedido }),
-  };
+  return { servico, pedidos, chamadas };
 }
 
-test("fluxo completo: criar (aceite R$ 193,00) -> confirmar -> confirmar de novo (409) -> cancelar -> cancelar de novo (idempotente)", async () => {
-  const cuponsSeed = [
-    {
-      id: 1,
-      codigo: "BEMVINDO10",
-      tipo: "percentual",
-      valor: 10,
-      validade: "2027-06-30",
-      valorMinimo: 50,
-      cumulativo: true,
-    },
-    {
-      id: 2,
-      codigo: "PDA15",
-      tipo: "fixo",
-      valor: 15,
-      validade: "2027-06-30",
-      valorMinimo: 100,
-      cumulativo: true,
-    },
-  ];
-
-  const env = criarAmbienteTeste({
-    estoqueInicial: { 10: 5, 20: 10 },
-    cuponsIniciais: cuponsSeed,
+const recusa = (promessa, status) =>
+  assert.rejects(promessa, (erro) => {
+    assert.ok(erro instanceof ErroPedido);
+    assert.equal(erro.status, status);
+    return true;
   });
 
-  const cliente = new Cliente({
-    nome: "Ana Souza",
-    email: "ana.souza@exemplo.com",
-    cpf: "52998224725",
-    uf: "BA",
-  });
-  cliente.id = 1;
-  env.clientes.set(1, { id: 1, nome: cliente.nome, uf: cliente.uf, regiao: cliente.regiao });
+const corpo = { items: [{ product_id: 1, quantity: 1 }, { product_id: 2, quantity: 1 }] };
+const ana = { id: "1", papel: "cliente" };
+const bruno = { id: "2", papel: "cliente" };
+const admin = { id: "99", papel: "admin" };
 
-  // 1. Criar pedido (aceite R$ 193,00)
-  const criado = await env.criarPedido({
-    cliente: { id: 1, nome: cliente.nome, uf: cliente.uf, regiao: cliente.regiao },
-    itens: [
-      {
-        produto: {
-          id: 10,
-          nome: "Mouse",
-          preco: 120,
-          categoria: "eletronicos",
-          vendedor: { cnpj: "11222333000181", nomeLoja: "TechBahia" },
-        },
-        quantidade: 1,
-      },
-      {
-        produto: {
-          id: 20,
-          nome: "Livro de JavaScript",
-          preco: 80,
-          categoria: "livros",
-          vendedor: { cnpj: "11444777000161", nomeLoja: "Livraria Sol" },
-        },
-        quantidade: 1,
-      },
-    ],
-    cupons: cuponsSeed,
-  });
-
-  assert.equal(criado.status, "aberto");
-  assert.equal(criado.valores.total, 193);
-  assert.equal(criado.valores.frete.cobrado, 28);
-  assert.equal(criado.valores.tributos, 14.4);
-
-  // 2. Confirmar pedido -> baixa atômica no estoque
-  const confirmado = await env.confirmarPedido(criado.id);
-  assert.equal(confirmado.status, "confirmado");
-  assert.equal(confirmado.valores.total, 193);
-  assert.equal(env.estoques.get(10), 4);
-  assert.equal(env.estoques.get(20), 9);
-
-  // 3. Tentar confirmar de novo -> erro 409 e estoque inalterado
-  await assert.rejects(
-    () => env.confirmarPedido(criado.id),
-    (erro) => erro instanceof ErroPedido && erro.status === 409
-  );
-  assert.equal(env.estoques.get(10), 4);
-  assert.equal(env.estoques.get(20), 9);
-
-  // 4. Cancelar pedido -> devolve estoque 1 vez
-  const cancelado1 = await env.cancelarPedido(criado.id);
-  assert.deepEqual(cancelado1, {
-    id: criado.id,
-    status: "cancelado",
-    estoqueDevolvido: true,
-  });
-  assert.equal(env.estoques.get(10), 5);
-  assert.equal(env.estoques.get(20), 10);
-
-  // 5. Cancelar de novo -> idempotente, sem erro e sem duplicar devolução
-  const cancelado2 = await env.cancelarPedido(criado.id);
-  assert.deepEqual(cancelado2, {
-    id: criado.id,
-    status: "cancelado",
-    estoqueDevolvido: false,
-  });
-  assert.equal(env.estoques.get(10), 5);
-  assert.equal(env.estoques.get(20), 10);
+test("exige todas as dependências", () => {
+  assert.throws(() => criarServicoPedido({}));
+  assert.throws(() => criarServicoPedido());
 });
 
-test("confirmarPedido retorna 409 com TODOS os itens em falta e faz rollback sem alterar estoque", async () => {
-  const env = criarAmbienteTeste({
-    estoqueInicial: { 10: 5, 20: 1, 30: 0 },
-  });
+test("criar: grava o pedido aberto com os valores do contrato", async () => {
+  const { servico } = montarServico();
+  const pedido = await servico.criar(corpo, "1");
 
-  env.clientes.set(2, { id: 2, nome: "Bruno", uf: "SP", regiao: "Sudeste" });
-
-  const criado = await env.criarPedido({
-    cliente: { id: 2, nome: "Bruno", uf: "SP" },
-    itens: [
-      {
-        produto: {
-          id: 10,
-          nome: "Mouse",
-          preco: 120,
-          categoria: "eletronicos",
-          vendedor: { cnpj: "11222333000181", nomeLoja: "TechBahia" },
-        },
-        quantidade: 2,
-      },
-      {
-        produto: {
-          id: 20,
-          nome: "Teclado",
-          preco: 250,
-          categoria: "eletronicos",
-          vendedor: { cnpj: "11222333000181", nomeLoja: "TechBahia" },
-        },
-        quantidade: 3,
-      },
-      {
-        produto: {
-          id: 30,
-          nome: "Monitor",
-          preco: 900,
-          categoria: "eletronicos",
-          vendedor: { cnpj: "11222333000181", nomeLoja: "TechBahia" },
-        },
-        quantidade: 1,
-      },
+  assert.deepEqual(pedido, {
+    id: 1,
+    customer_id: 1,
+    status: "aberto",
+    items: [
+      { product_id: 1, quantity: 1, unit_price: 120 },
+      { product_id: 2, quantity: 1, unit_price: 80 }
     ],
+    coupons: [],
+    subtotal: 200,
+    discount: 0,
+    shipping: 28,
+    total: 228,
+    taxes: 14.4
   });
-
-  await assert.rejects(
-    () => env.confirmarPedido(criado.id),
-    (erro) =>
-      erro instanceof ErroPedido &&
-      erro.status === 409 &&
-      erro.erros.length === 2 &&
-      erro.erros.some((m) => m.includes("Teclado")) &&
-      erro.erros.some((m) => m.includes("Monitor"))
-  );
-
-  // Estoque do item 10 deve permanecer intacto e status aberto
-  assert.equal(env.estoques.get(10), 5);
-  assert.equal(env.pedidos.get(criado.id).status, "aberto");
 });
 
-test("confirmarPedido, cancelarPedido e buscarPedido retornam 404 para pedido inexistente", async () => {
-  const env = criarAmbienteTeste();
+test("criar: usa preço, categoria, tributo e comissão do banco", async () => {
+  const { servico, chamadas } = montarServico();
+  await servico.criar(corpo, "1");
 
-  await assert.rejects(
-    () => env.confirmarPedido(999),
-    (erro) => erro instanceof ErroPedido && erro.status === 404
-  );
+  const gravado = chamadas.criarPedido[0];
+  assert.equal(gravado.customer_id, 1);
+  assert.equal(gravado.status, "aberto");
+  assert.deepEqual(gravado.items[0], {
+    product_id: 1, category_id: 1, quantity: 1, unit_price: 120,
+    tax_amount: 14.4, commission_amount: 9.6
+  });
+  assert.equal(gravado.items[1].commission_amount, 12);
+});
 
-  await assert.rejects(
-    () => env.cancelarPedido(999),
-    (erro) => erro instanceof ErroPedido && erro.status === 404
-  );
+test("criar: o frete usa o estado do cliente do token", async () => {
+  const { servico } = montarServico();
+  assert.equal((await servico.criar(corpo, "2")).shipping, 23); // SP: 20 + 2 × 1,50
+});
 
-  await assert.rejects(
-    () => env.buscarPedido(999),
-    (erro) => erro instanceof ErroPedido && erro.status === 404
+test("criar: recusa preço, cliente ou campos extras enviados no corpo (400)", async () => {
+  const { servico, chamadas } = montarServico();
+
+  await recusa(servico.criar({ items: [{ product_id: 1, quantity: 1, unit_price: 1 }] }, "1"), 400);
+  await recusa(servico.criar({ ...corpo, customer_id: 2 }, "1"), 400);
+  await recusa(servico.criar({ ...corpo, total: 1 }, "1"), 400);
+  assert.equal(chamadas.criarPedido.length, 0);
+});
+
+test("criar: pedido vazio, quantidade inválida e produto repetido dão 400", async () => {
+  const { servico } = montarServico();
+
+  await recusa(servico.criar({ items: [] }, "1"), 400);
+  await recusa(servico.criar({ items: [{ product_id: 1, quantity: 0 }] }, "1"), 400);
+  await recusa(servico.criar({ items: [{ product_id: 1, quantity: 1.5 }] }, "1"), 400);
+  await recusa(
+    servico.criar({ items: [{ product_id: 1, quantity: 1 }, { product_id: 1, quantity: 2 }] }, "1"),
+    400
   );
+});
+
+test("criar: subtotal fora do limite monetário dá 400 sem tentar gravar", async () => {
+  const { servico, chamadas } = montarServico();
+  await recusa(servico.criar({ items: [{ product_id: 1, quantity: 100_000_000 }] }, "1"), 400);
+  assert.equal(chamadas.transacoes, 0);
+  assert.equal(chamadas.criarPedido.length, 0);
+});
+
+test("criar: produto inexistente dá 404 e nada é gravado", async () => {
+  const { servico, chamadas } = montarServico();
+  await recusa(servico.criar({ items: [{ product_id: 99, quantity: 1 }] }, "1"), 404);
+  assert.equal(chamadas.criarPedido.length, 0);
+});
+
+test("criar: usuário sem perfil de cliente dá 403", async () => {
+  const { servico } = montarServico();
+  await recusa(servico.criar(corpo, "50"), 403);
+});
+
+test("listar: o cliente vê só os próprios pedidos", async () => {
+  const { servico } = montarServico();
+  await servico.criar(corpo, "1");
+  await servico.criar(corpo, "2");
+  await servico.criar(corpo, "2");
+
+  assert.equal((await servico.listar(ana)).length, 1);
+  assert.equal((await servico.listar(bruno)).length, 2);
+});
+
+test("listar: o admin vê todos e o resumo não traz itens", async () => {
+  const { servico } = montarServico();
+  await servico.criar(corpo, "1");
+  await servico.criar(corpo, "2");
+
+  const todos = await servico.listar(admin);
+  assert.equal(todos.length, 2);
+  assert.equal("items" in todos[0], false);
+  assert.equal(todos[0].taxes, 14.4);
+});
+
+test("listar: vendedor recebe 403", async () => {
+  const { servico } = montarServico();
+  await recusa(servico.listar({ id: "5", papel: "vendedor" }), 403);
+});
+
+test("buscar: o dono e o admin conseguem", async () => {
+  const { servico } = montarServico();
+  await servico.criar(corpo, "1");
+
+  assert.equal((await servico.buscar("1", ana)).total, 228);
+  assert.equal((await servico.buscar(1, admin)).id, 1);
+});
+
+test("buscar: pedido de outro cliente dá 403", async () => {
+  const { servico } = montarServico();
+  await servico.criar(corpo, "1");
+  await recusa(servico.buscar("1", bruno), 403);
+});
+
+test("buscar: inexistente dá 404 e ID inválido dá 400", async () => {
+  const { servico } = montarServico();
+  await recusa(servico.buscar("99", ana), 404);
+  await recusa(servico.buscar("abc", ana), 400);
+  await recusa(servico.buscar("0", ana), 400);
+});
+
+test("aplicarCupom: reproduz o pedido de exemplo (total de R$ 193,00)", async () => {
+  const { servico } = montarServico();
+  await servico.criar(corpo, "1");
+
+  const comUm = await servico.aplicarCupom("1", { code: "bemvindo10" }, "1");
+  assert.equal(comUm.total, 208);
+
+  const comDois = await servico.aplicarCupom("1", { code: "PDA15" }, "1");
+  assert.deepEqual(
+    [comDois.discount, comDois.shipping, comDois.total, comDois.coupons],
+    [35, 28, 193, ["BEMVINDO10", "PDA15"]]
+  );
+});
+
+test("aplicarCupom: usa transação e trava a linha do pedido", async () => {
+  const { servico, chamadas } = montarServico();
+  await servico.criar(corpo, "1");
+  const antes = chamadas.transacoes;
+
+  await servico.aplicarCupom("1", { code: "BEMVINDO10" }, "1");
+
+  assert.equal(chamadas.transacoes, antes + 1);
+  assert.deepEqual(chamadas.buscarComTrava, [1]);
+});
+
+test("aplicarCupom: trava a linha do cupom dentro da transação", async () => {
+  const { servico, chamadas } = montarServico();
+  await servico.criar(corpo, "1");
+
+  await servico.aplicarCupom("1", { code: "BEMVINDO10" }, "1");
+
+  assert.deepEqual(chamadas.cupomComTrava, ["BEMVINDO10"]);
+});
+
+test("aplicarCupom: cupom repetido dá 409", async () => {
+  const { servico } = montarServico();
+  await servico.criar(corpo, "1");
+  await servico.aplicarCupom("1", { code: "PDA15" }, "1");
+
+  await recusa(servico.aplicarCupom("1", { code: "PDA15" }, "1"), 409);
+});
+
+test("aplicarCupom: o terceiro cupom e o não cumulativo dão 409 com lista de erros", async () => {
+  const { servico } = montarServico();
+  await servico.criar(corpo, "1");
+  await servico.aplicarCupom("1", { code: "BEMVINDO10" }, "1");
+  await servico.aplicarCupom("1", { code: "PDA15" }, "1");
+
+  await assert.rejects(servico.aplicarCupom("1", { code: "FRETEZERO" }, "1"), (erro) => {
+    assert.equal(erro.status, 409);
+    assert.ok(Array.isArray(erro.erros));
+    assert.ok(erro.erros.length >= 1);
+    return true;
+  });
+});
+
+test("aplicarCupom: vencido e abaixo do mínimo devolvem todos os problemas", async () => {
+  const { servico } = montarServico();
+  await servico.criar(corpo, "1");
+
+  await assert.rejects(servico.aplicarCupom("1", { code: "VELHO" }, "1"), (erro) => {
+    assert.equal(erro.status, 409);
+    assert.equal(erro.erros.length, 2);
+    return true;
+  });
+});
+
+test("aplicarCupom: cupom recusado não altera o pedido", async () => {
+  const { servico, pedidos } = montarServico();
+  await servico.criar(corpo, "1");
+
+  await recusa(servico.aplicarCupom("1", { code: "VELHO" }, "1"), 409);
+  assert.equal(pedidos.get(1).total, 228);
+  assert.equal(pedidos.get(1).coupons.length, 0);
+});
+
+test("aplicarCupom: cupom inexistente dá 404", async () => {
+  const { servico } = montarServico();
+  await servico.criar(corpo, "1");
+  await recusa(servico.aplicarCupom("1", { code: "NAOEXISTE" }, "1"), 404);
+});
+
+test("aplicarCupom: pedido de outro cliente dá 403", async () => {
+  const { servico } = montarServico();
+  await servico.criar(corpo, "1");
+  await recusa(servico.aplicarCupom("1", { code: "PDA15" }, "2"), 403);
+});
+
+test("aplicarCupom: pedido inexistente dá 404 e ID inválido dá 400", async () => {
+  const { servico } = montarServico();
+  await recusa(servico.aplicarCupom("99", { code: "PDA15" }, "1"), 404);
+  await recusa(servico.aplicarCupom("abc", { code: "PDA15" }, "1"), 400);
+});
+
+test("aplicarCupom: pedido que não está aberto dá 409", async () => {
+  const { servico, pedidos } = montarServico();
+  await servico.criar(corpo, "1");
+  pedidos.get(1).status = "confirmado";
+
+  await recusa(servico.aplicarCupom("1", { code: "BEMVINDO10" }, "1"), 409);
+});
+
+test("aplicarCupom: corpo inválido dá 400", async () => {
+  const { servico } = montarServico();
+  await servico.criar(corpo, "1");
+
+  await recusa(servico.aplicarCupom("1", {}, "1"), 400);
+  await recusa(servico.aplicarCupom("1", { code: "PDA15", extra: 1 }, "1"), 400);
+});
+
+test("as respostas não expõem dados privados", async () => {
+  const { servico } = montarServico();
+  await servico.criar(corpo, "1");
+
+  const resposta = JSON.stringify([
+    await servico.buscar("1", ana),
+    await servico.listar(admin)
+  ]);
+
+  for (const privado of ["cpf", "password", "email", "tax_amount", "commission_amount"]) {
+    assert.equal(resposta.includes(privado), false, privado);
+  }
+});
+
+// Erro parecido com o que o Sequelize lança quando o PostgreSQL recusa a FK.
+const erroDeChaveEstrangeira = () => {
+  const erro = new Error("violates foreign key constraint");
+  erro.name = "SequelizeForeignKeyConstraintError";
+  return erro;
+};
+
+test("criar: chave estrangeira violada (produto removido na hora) dá 409, não 500", async () => {
+  const { servico } = montarServico({ falhas: { criarPedido: erroDeChaveEstrangeira() } });
+  await recusa(servico.criar(corpo, "1"), 409);
+});
+
+test("aplicarCupom: chave estrangeira violada (cupom removido na hora) dá 409, não 500", async () => {
+  const { servico } = montarServico({ falhas: { adicionarCupomAoPedido: erroDeChaveEstrangeira() } });
+  await servico.criar(corpo, "1");
+  await recusa(servico.aplicarCupom("1", { code: "PDA15" }, "1"), 409);
+});
+
+test("erros inesperados do banco continuam subindo (viram 500)", async () => {
+  const { servico } = montarServico({ falhas: { criarPedido: new Error("falha qualquer") } });
+  await assert.rejects(servico.criar(corpo, "1"), (erro) => {
+    assert.equal(erro instanceof ErroPedido, false);
+    return true;
+  });
 });

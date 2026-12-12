@@ -1,85 +1,61 @@
 import { ErroPedido } from "../services/pedido.service.js";
 
-function validarServico(servico, nome) {
-  if (typeof servico !== "function") {
-    throw new TypeError(`Serviço ${nome} inválido.`);
-  }
-}
-
+//Erros de regra (ErroPedido) viram a resposta com a lista "erros", qualquer outro erro segue para o middleware global
+// Bloco feito para não precisar reescrever o bloco try catch em toda rota
 function criarHandler(executar) {
-  return async function handler(req, res, next) {
-    try {
-      return await executar(req, res);
-    } catch (erro) {
-      if (erro instanceof ErroPedido) {
-        return res.status(erro.status).json({
-          erros: erro.erros,
-        });
-      }
+    return async function handler(req, res, next) {
+        try {
+            return await executar(req, res);
+        } catch (erro) {
+            if (erro instanceof ErroPedido) {
+                return res.status(erro.status).json({ erros: erro.erros });
+            }
 
-      return next(erro);
-    }
-  };
-}
-
-function enriquecerClienteComUsuario(body, usuario) {
-  if (!body || typeof body !== "object" || Array.isArray(body)) {
-    return body;
-  }
-
-  if (
-    body.cliente &&
-    typeof body.cliente === "object" &&
-    !Array.isArray(body.cliente) &&
-    body.cliente.id === undefined &&
-    usuario?.id !== undefined
-  ) {
-    const idNumerico = Number(usuario.id);
-    return {
-      ...body,
-      cliente: {
-        ...body.cliente,
-        id: Number.isInteger(idNumerico) ? idNumerico : usuario.id,
-      },
+            return next(erro);
+        }
     };
-  }
-
-  return body;
 }
 
-export function criarCriarPedidoController(criarPedido) {
-  validarServico(criarPedido, "criarPedido");
+export function criarPedidoController(servico) {
+    if(!servico) {
+        throw new Error("O serviço de pedidos e obrigatório.");
+    }
 
-  return criarHandler(async (req, res) => {
-    const dados = enriquecerClienteComUsuario(req.body, req.usuario);
-    const pedido = await criarPedido(dados);
-    return res.status(201).json(pedido);
-  });
-}
+    return {
+        // POST /pedidos
+        criar: criarHandler(async (req, res) => {
+            const pedido = await servico.criar(req.body, req.usuario.id);
+            return res.status(201).json(pedido);
+        }),
 
-export function criarBuscarPedidoController(buscarPedido) {
-  validarServico(buscarPedido, "buscarPedido");
+        // GET /pedidos
+        listar: criarHandler(async (req, res) => {
+            const pedidos = await servico.listar(req.usuario);
+            return res.status(200).json(pedidos);
+        }),
 
-  return criarHandler(async (req, res) => {
-    const pedido = await buscarPedido(req.params?.id);
-    return res.status(200).json(pedido);
-  });
-}
+        // GET /pedidos/:id
+        buscar: criarHandler(async (req, res) => {
+            const pedido = await servico.buscar(req.params.id, req.usuario);
+            return res.status(200).json(pedido);
+        }),
 
-export function criarConfirmarPedidoController(confirmarPedido) {
-  validarServico(confirmarPedido, "confirmarPedido");
+        // POST /pedidos/:id/cupons
+        aplicarCupom: criarHandler(async (req, res) => {
+            const pedido = await servico.aplicarCupom(
+                req.params.id, 
+                req.body, 
+                req.usuario.id
+            );
+            return res.status(200).json(pedido);
+        }),
 
-  return criarHandler(async (req, res) => {
-    const pedido = await confirmarPedido(req.params?.id);
-    return res.status(200).json(pedido);
-  });
-}
+        confirmar: criarHandler(async (req, res) => {
+            return res.status(200).json(await servico.confirmar(req.params.id, req.usuario.id));
+        }),
 
-export function criarCancelarPedidoController(cancelarPedido) {
-  validarServico(cancelarPedido, "cancelarPedido");
-
-  return criarHandler(async (req, res) => {
-    const resultado = await cancelarPedido(req.params?.id);
-    return res.status(200).json(resultado);
-  });
+        cancelar: criarHandler(async (req, res) => {
+            return res.status(200).json(await servico.cancelar(req.params.id, req.usuario.id));
+        })
+    };
 }

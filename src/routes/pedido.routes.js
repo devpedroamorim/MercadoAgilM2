@@ -1,45 +1,31 @@
-import {
-  criarBuscarPedidoController,
-  criarCancelarPedidoController,
-  criarConfirmarPedidoController,
-  criarCriarPedidoController,
-} from "../controllers/pedido.controller.js";
+import { z } from "zod";
+import { autenticar, autorizarPapeis } from "../middlewares/auth.middleware.js";
+import { validarRequisicao } from "../middlewares/validar-requisicao.js";
+import { criarPedidoSchema, aplicarCupomSchema } from "../schemas/pedido.schema.js";
+import { idSchema } from "../schemas/produtoSchema.js";
 
-export function configurarRotasPedido(router, opcoes = {}) {
-  if (
-    typeof router?.post !== "function" ||
-    typeof router?.get !== "function"
-  ) {
-    throw new TypeError("Router inválido.");
-  }
+const paramsSchema = z.object({ id: idSchema});
 
-  const {
-    criarPedido,
-    buscarPedido,
-    confirmarPedido,
-    cancelarPedido,
-  } = opcoes?.servicos ?? opcoes ?? {};
+export function configurarRotasPedido(router, controller) {
+    // todas as rotas de pedido exigem login
+    router.use(autenticar);
 
-  if (
-    typeof criarPedido !== "function" ||
-    typeof buscarPedido !== "function" ||
-    typeof confirmarPedido !== "function" ||
-    typeof cancelarPedido !== "function"
-  ) {
-    throw new TypeError("Serviços de pedidos não configurados.");
-  }
+    const somenteCliente = autorizarPapeis("cliente");
+    const clienteOuAdmin = autorizarPapeis("cliente", "admin");
 
-  // POST /pedidos
-  router.post("/", criarCriarPedidoController(criarPedido));
+    const validarId = validarRequisicao({ params: paramsSchema });
+    const validarCriacao = validarRequisicao({ body: criarPedidoSchema });
+    const validarCupom = validarRequisicao({
+        params: paramsSchema,
+        body: aplicarCupomSchema
+    });
 
-  // GET /pedidos/:id
-  router.get("/:id", criarBuscarPedidoController(buscarPedido));
+    router.post("/", somenteCliente, validarCriacao, controller.criar);
+    router.get("/", clienteOuAdmin, controller.listar);
+    router.get("/:id", clienteOuAdmin, validarId, controller.buscar);
+    router.post("/:id/cupons", somenteCliente, validarCupom, controller.aplicarCupom);
+    router.post("/:id/confirmar", somenteCliente, validarId, controller.confirmar);
+    router.post("/:id/cancelar", somenteCliente, validarId, controller.cancelar);
 
-  // POST /pedidos/:id/confirmar
-  router.post("/:id/confirmar", criarConfirmarPedidoController(confirmarPedido));
-
-  // POST /pedidos/:id/cancelar
-  router.post("/:id/cancelar", criarCancelarPedidoController(cancelarPedido));
-
-  return router;
+    return router;
 }

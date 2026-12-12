@@ -1,7 +1,4 @@
-export function arredondar(valor) {
-  const centavos = Number(valor) * 100;
-  return Math.round(centavos + Math.abs(centavos) * Number.EPSILON) / 100;
-}
+export const arredondar = (valor) => Math.round((Number(valor) + Number.EPSILON) * 100) / 100;
 
 const UNIDADES_POR_TAXA = 10000n;
 
