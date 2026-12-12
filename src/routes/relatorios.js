@@ -1,13 +1,17 @@
-import { Router } from 'express';
-import * as controller from '../controllers/relatorios.js';
+import { autenticar, autorizarPapeis } from "../middlewares/auth.middleware.js";
 
-const router = Router();
+export function configurarRotasRelatorio(router, controller) {
+  // todas as rotas de relatório exigem login (401 sem token válido)
+  router.use(autenticar);
 
-// TODO (depende da Issue #6): colocar antes os middlewares de login (401)
-// e de papéis (403). Admin acessa os 4; vendedor só o próprio /repasse.
-router.get('/faturamento', controller.faturamento);
-router.get('/porcategoria', controller.porCategoria);
-router.get('/repasse', controller.repasse);
-router.get('/top-produtos', controller.topProdutos);
+  const somenteAdmin = autorizarPapeis("admin");
+  const adminOuVendedor = autorizarPapeis("admin", "vendedor");
 
-export default router;
+  router.get("/faturamento", somenteAdmin, controller.faturamento);
+  router.get("/por-categoria", somenteAdmin, controller.porCategoria);
+  // vendedor só chega no próprio repasse: o filtro é feito no serviço
+  router.get("/repasse", adminOuVendedor, controller.repasse);
+  router.get("/top-produtos", somenteAdmin, controller.topProdutos);
+
+  return router;
+}
