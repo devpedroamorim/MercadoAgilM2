@@ -96,6 +96,32 @@ test("Issue #10: confirmação e cancelamento com estoque em PostgreSQL", {
     assert.deepEqual(await Promise.all([estoque(mouse), estoque(livro)]), [1, 1]);
   });
 
+  await t.test("desconto de 5% sobre R$ 80,30 preserva os centavos da aplicação à confirmação", async () => {
+    const produto = await Product.create({
+      seller_id: mouse.seller_id, category_id: mouse.category_id,
+      name: "Produto de R$ 80,30", price: 80.30, stock: 1,
+    });
+    const cupom = await Coupon.create({
+      code: "CINCO", type: "percentual", value: 5, expires_at: new Date("2099-12-31"),
+    });
+    const { data: pedido } = await chamar("POST", "/pedidos", cliente, {
+      items: [{ product_id: produto.id, quantity: 1 }],
+    }, 201);
+
+    const rota = `/pedidos/${pedido.id}`;
+    const { data: aplicado } = await chamar("POST", rota + "/cupons", cliente, { code: cupom.code }, 200);
+    const { data: aberto } = await chamar("GET", rota, cliente, undefined, 200);
+    const { data: confirmado } = await confirmar(pedido, 200);
+    const { data: persistido } = await chamar("GET", rota, cliente, undefined, 200);
+
+    assert.equal(aberto.status, "aberto");
+    assert.equal(persistido.status, "confirmado");
+    for (const detalhe of [aplicado, aberto, confirmado, persistido]) {
+      assert.equal(detalhe.discount, 4.02);
+      assert.equal(detalhe.total, 102.78);
+    }
+  });
+
   await t.test("criação rejeita um subtotal acima do limite monetário", async () => {
     const pedidosDoCliente = { where: { customer_id: customerId } };
     const antes = await Order.count(pedidosDoCliente);
