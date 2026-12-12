@@ -96,6 +96,46 @@ test("Issue #10: confirmação e cancelamento com estoque em PostgreSQL", {
     assert.deepEqual(await Promise.all([estoque(mouse), estoque(livro)]), [1, 1]);
   });
 
+  await t.test("criação rejeita um subtotal acima do limite monetário", async () => {
+    const pedidosDoCliente = { where: { customer_id: customerId } };
+    const antes = await Order.count(pedidosDoCliente);
+    const { data } = await chamar("POST", "/pedidos", cliente, {
+      items: [{ product_id: mouse.id, quantity: 100_000_000 }],
+    }, 400);
+
+    assert.deepEqual(data.erros, ["O valor do pedido excede o limite permitido."]);
+    assert.equal(await Order.count(pedidosDoCliente), antes);
+  });
+
+  await t.test("criação rejeita o mesmo produto em dois itens", async () => {
+    const pedidosDoCliente = { where: { customer_id: customerId } };
+    const antes = await Order.count(pedidosDoCliente);
+    const { data } = await chamar("POST", "/pedidos", cliente, {
+      items: [
+        { product_id: mouse.id, quantity: 1 },
+        { product_id: mouse.id, quantity: 2 },
+      ],
+    }, 400);
+
+    assert.deepEqual(data.erros, ["Não repita o mesmo produto no pedido. Some as quantidades em um único item."]);
+    assert.equal(await Order.count(pedidosDoCliente), antes);
+  });
+
+  await t.test("PostgreSQL bloqueia a exclusão física de cupom vinculado a um pedido", async () => {
+    const pedido = await prepararPedido([{ produto: mouse }]);
+    const cupom = await Coupon.findOne({ where: { code: "BEMVINDO10" } });
+    const vinculo = { order_id: pedido.id, coupon_id: cupom.id };
+    await OrderCoupon.create(vinculo);
+
+    await assert.rejects(
+      dados.query("DELETE FROM coupons WHERE id = $1", [cupom.id]),
+      (erro) => ["23001", "23503"].includes(erro.code),
+    );
+
+    assert.ok(await Coupon.findByPk(cupom.id));
+    assert.equal(await OrderCoupon.count({ where: vinculo }), 1);
+  });
+
   await t.test("somente o cliente dono do pedido pode confirmar ou cancelar", async () => {
     await definirEstoque(mouse, 1);
     const registro = await prepararPedido([{ produto: mouse }]);
