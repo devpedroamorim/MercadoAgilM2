@@ -29,5 +29,9 @@ export const produtoHttpSchema = z.object({
   category_id: z.number({ error: 'Informe a categoria.' }).int('A categoria precisa ser um número inteiro.').positive('A categoria precisa ser maior que zero.').max(2147483647, 'Categoria inválida.')
 }).strict();
 
+export const atualizarProdutoHttpSchema = produtoHttpSchema.extend({
+  version: z.number().int().positive().max(2147483647),
+});
+
 // :id da URL chega como texto
 export const idSchema = z.coerce.number({ error: 'ID inválido.' }).int('ID inválido.').positive('ID inválido.').max(2147483647, 'ID inválido.');

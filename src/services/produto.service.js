@@ -1,4 +1,4 @@
-import { produtoHttpSchema, idSchema } from "../schemas/produtoSchema.js";
+import { produtoHttpSchema, atualizarProdutoHttpSchema, idSchema } from "../schemas/produtoSchema.js";
 
 export class ErroProduto extends Error {
     constructor(mensagem, status = 400) {
@@ -102,13 +102,14 @@ export function criarServicoProduto({
 
         // atualizar um produto já existente
         async atualizar(id, dados, usuarioId) {
-            const produto = validarDados(dados);
+            const produto = validar(atualizarProdutoHttpSchema, dados, "Dados de produto inválidos.");
             const atual = await buscarDoVendedor(id, usuarioId);
             await validarCategoria(produto.category_id);
             const atualizado = await atualizarProduto(atual.id, produto);
 
             if (!atualizado) {
-                throw new ErroProduto("Produto não encontrado.", 404);
+                await buscar(atual.id);
+                throw new ErroProduto("Produto alterado desde a consulta. Recarregue e revise os dados antes de salvar.", 409);
             }
 
             return atualizado;

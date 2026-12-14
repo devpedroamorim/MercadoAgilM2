@@ -57,7 +57,10 @@ export function criarRepositorioEstoque({ Product }) {
 
           for (const produto of produtos) {
             if (alteracoes.has(produto.id)) {
-              await produto.update({ stock: alteracoes.get(produto.id) }, { transaction });
+              await produto.update({
+                stock: alteracoes.get(produto.id),
+                version: produto.version + 1,
+              }, { transaction });
             }
           }
           return erros;

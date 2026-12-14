@@ -34,7 +34,8 @@ export function criarRepositorioProduto({
             price: Number(dados.price),
             stock: dados.stock,
             seller_id: dados.seller_id,
-            category_id: dados.category_id
+            category_id: dados.category_id,
+            version: dados.version
         };
     }
 
@@ -65,10 +66,9 @@ export function criarRepositorioProduto({
             return formatar(await Product.create(dados));
         },
 
-        async atualizarProduto(id, dados) {
-            // Atualiza em uma única operação e verifica se o produto ainda existe.
-            const [quantidade, produtos] = await Product.update(dados, {
-                where: { id },
+        async atualizarProduto(id, { version, ...dados }) {
+            const [quantidade, produtos] = await Product.update({ ...dados, version: version + 1 }, {
+                where: { id, version },
                 returning: true
             });
 

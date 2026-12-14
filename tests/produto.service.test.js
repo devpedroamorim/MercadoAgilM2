@@ -9,7 +9,7 @@ function montarServico(substituicoes = {}) {
   const servico = criarServicoProduto({
     listarProdutos: async () => [{ id: 1 }, { id: 2 }],
     buscarProdutoPorId: async (id) =>
-      [1, 2].includes(id) ? { id, seller_id: 10 } : null,
+      [1, 2].includes(id) ? { id, seller_id: 10, version: 3 } : null,
     buscarVendedorPorUsuarioId: async (usuarioId) =>
       ({ 1: { id: 10 }, 2: { id: 20 } })[usuarioId] ?? null,
     categoriaExiste: async (id) => id === 1,
@@ -20,7 +20,7 @@ function montarServico(substituicoes = {}) {
     },
     atualizarProduto: async (id, dados) => {
       chamadas.atualizar.push({ id, dados });
-      return { id, ...dados };
+      return { id, ...dados, version: dados.version + 1 };
     },
     excluirProduto: async (id) => {
       chamadas.excluir.push(id);
@@ -33,6 +33,7 @@ function montarServico(substituicoes = {}) {
 }
 
 const dadosValidos = { name: "Mouse", price: 120, stock: 20, category_id: 1 };
+const edicaoValida = { ...dadosValidos, version: 3 };
 
 const recusa = (promessa, status) =>
   assert.rejects(promessa, (erro) => {
@@ -90,21 +91,32 @@ test("criar: usuário sem perfil de vendedor dá 403", async () => {
 
 test("atualizar: o dono consegue", async () => {
   const { servico, chamadas } = montarServico();
-  const atualizado = await servico.atualizar("1", dadosValidos, "1");
+  const atual = await servico.buscar("1");
+  const atualizado = await servico.atualizar("1", { ...dadosValidos, version: atual.version }, "1");
   assert.equal(atualizado.id, 1);
-  assert.equal(chamadas.atualizar.length, 1);
+  assert.equal(atualizado.version, 4);
+  assert.deepEqual(chamadas.atualizar, [{ id: 1, dados: edicaoValida }]);
+});
+
+test("atualizar: versão ausente ou inválida dá 400 antes da gravação", async () => {
+  const { servico, chamadas } = montarServico();
+  await recusa(servico.atualizar("1", dadosValidos, "1"), 400);
+  for (const version of [0, -1, 1.5, "3", null]) {
+    await recusa(servico.atualizar("1", { ...dadosValidos, version }, "1"), 400);
+  }
+  assert.equal(chamadas.atualizar.length, 0);
 });
 
 test("atualizar: outro vendedor recebe 403 e nada é alterado", async () => {
   const { servico, chamadas } = montarServico();
-  await recusa(servico.atualizar("1", dadosValidos, "2"), 403);
+  await recusa(servico.atualizar("1", edicaoValida, "2"), 403);
   assert.equal(chamadas.atualizar.length, 0);
 });
 
 test("atualizar: produto inexistente dá 404 e categoria inexistente dá 404", async () => {
   const { servico } = montarServico();
-  await recusa(servico.atualizar("99", dadosValidos, "1"), 404);
-  await recusa(servico.atualizar("1", { ...dadosValidos, category_id: 9 }, "1"), 404);
+  await recusa(servico.atualizar("99", edicaoValida, "1"), 404);
+  await recusa(servico.atualizar("1", { ...edicaoValida, category_id: 9 }, "1"), 404);
 });
 
 test("excluir: o dono exclui produto sem pedidos", async () => {
@@ -150,10 +162,29 @@ test("excluir: erro de chave estrangeira do banco vira 409", async () => {
 });
 
 test("atualizar: produto removido durante a operação dá 404", async () => {
+  let existe = true;
   const { servico } = montarServico({
-    atualizarProduto: async () => null
+    buscarProdutoPorId: async (id) => existe ? { id, seller_id: 10, version: 3 } : null,
+    atualizarProduto: async () => {
+      existe = false;
+      return null;
+    },
   });
-  await recusa(servico.atualizar("1", dadosValidos, "1"), 404);
+  await recusa(servico.atualizar("1", edicaoValida, "1"), 404);
+  assert.equal(existe, false);
+});
+
+test("atualizar: se o produto mudou durante a gravação, retorna 409 sem repetir o PUT", async () => {
+  let version = 3;
+  const { servico } = montarServico({
+    buscarProdutoPorId: async (id) => ({ id, seller_id: 10, version }),
+    atualizarProduto: async () => {
+      version++;
+      return null;
+    },
+  });
+  await recusa(servico.atualizar("1", edicaoValida, "1"), 409);
+  assert.equal(version, 4);
 });
 
 test("excluir: nenhuma linha removida durante a operação dá 404", async () => {
@@ -179,19 +210,19 @@ function montarRepositorio(atualizar) {
 }
 
 test("repositório: atualização retorna o produto atualizado sem nova consulta", async () => {
-  const registro = { id: 1, seller_id: 10, ...dadosValidos, price: "120.00" };
+  const registro = { id: 1, seller_id: 10, ...dadosValidos, price: "120.00", version: 4 };
   const repositorio = montarRepositorio(async (dados, opcoes) => {
-    assert.deepEqual(dados, dadosValidos);
-    assert.deepEqual(opcoes, { where: { id: 1 }, returning: true });
+    assert.deepEqual(dados, { ...dadosValidos, version: 4 });
+    assert.deepEqual(opcoes, { where: { id: 1, version: 3 }, returning: true });
     return [1, [registro]];
   });
 
-  assert.deepEqual(await repositorio.atualizarProduto(1, dadosValidos), {
+  assert.deepEqual(await repositorio.atualizarProduto(1, edicaoValida), {
     ...registro, price: 120
   });
 });
 
 test("repositório: atualização sem registros afetados retorna null", async () => {
   const repositorio = montarRepositorio(async () => [0, []]);
-  assert.equal(await repositorio.atualizarProduto(1, dadosValidos), null);
+  assert.equal(await repositorio.atualizarProduto(1, edicaoValida), null);
 });

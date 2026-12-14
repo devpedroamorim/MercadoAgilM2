@@ -44,6 +44,12 @@ test("Issue #10: confirmação e cancelamento com estoque em PostgreSQL", {
 
   const definirEstoque = (produto, stock) => Product.update({ stock }, { where: { id: produto.id } });
   const estoque = async (produto) => (await Product.findByPk(produto.id)).stock;
+  const saldosEVersoes = (...produtos) => Product.findAll({
+    attributes: ["id", "stock", "version"],
+    where: { id: produtos.map(({ id }) => id) },
+    order: [["id", "ASC"]],
+    raw: true,
+  });
   const statusPedido = async (pedido) => (await Order.findByPk(pedido.id)).status;
   const confirmar = (pedido, status) =>
     chamar("POST", `/pedidos/${pedido.id}/confirmar`, cliente, undefined, status);
@@ -235,7 +241,7 @@ test("Issue #10: confirmação e cancelamento com estoque em PostgreSQL", {
       assert.equal(atual.stock, 4);
       await chamar("PUT", rota, acesso, {
         name: atual.name, price: Number(atual.price), category_id: atual.category_id,
-        stock: atual.stock + quantidade,
+        stock: atual.stock + quantidade, version: atual.version,
       }, 200);
       assert.equal(await estoque(mouse), 4 + quantidade);
       await cancelar(registro, 200);
@@ -254,11 +260,18 @@ test("Issue #10: confirmação e cancelamento com estoque em PostgreSQL", {
 
     const vendedor = await dependencias.Seller.findByPk(livro.seller_id);
     const acesso = gerarTokenAcesso({ id: vendedor.user_id, papel: "vendedor" });
-    const repor = (stock) => chamar("PUT", `/produtos/${livro.id}`, acesso, {
-      name: livro.name, price: Number(livro.price), category_id: livro.category_id, stock,
-    }, 200);
+    const rota = `/produtos/${livro.id}`;
+    const repor = async (stock) => {
+      const { data: atual } = await chamar("GET", rota, null, undefined, 200);
+      await chamar("PUT", rota, acesso, {
+        name: atual.name, price: Number(atual.price), category_id: atual.category_id,
+        stock, version: atual.version,
+      }, 200);
+    };
     await repor(limiteEstoque - 1);
+    const antes = await saldosEVersoes(mouse, livro);
     const resposta = await cancelar(pedido);
+    assert.deepEqual(await saldosEVersoes(mouse, livro), antes);
     assert.equal(await statusPedido(pedido), "confirmado");
     assert.deepEqual(await Promise.all([estoque(mouse), estoque(livro)]), [2, limiteEstoque - 1]);
     assert.equal(resposta.status, 409);
@@ -353,6 +366,7 @@ test("Issue #10: confirmação e cancelamento com estoque em PostgreSQL", {
 
   await t.test("falta de vários itens mantém o estoque e o pedido aberto", async () => {
     await Promise.all([definirEstoque(mouse, 1), definirEstoque(livro, 0), definirEstoque(fone, 2)]);
+    const antes = await saldosEVersoes(mouse, livro, fone);
     const registro = await prepararPedido([
       { produto: mouse, quantity: 3 },
       { produto: livro, quantity: 2 },
@@ -366,10 +380,12 @@ test("Issue #10: confirmação e cancelamento com estoque em PostgreSQL", {
     ]));
     assert.equal(await statusPedido(registro), "aberto");
     assert.deepEqual(await Promise.all([estoque(mouse), estoque(livro), estoque(fone)]), [1, 0, 2]);
+    assert.deepEqual(await saldosEVersoes(mouse, livro, fone), antes);
   });
 
   await t.test("falha na atualização do pedido reverte toda a baixa", async () => {
     await Promise.all([definirEstoque(mouse, 2), definirEstoque(livro, 2)]);
+    const antes = await saldosEVersoes(mouse, livro);
     const registro = await prepararPedido([{ produto: mouse }, { produto: livro }]);
     await dados.query(`
       CREATE TRIGGER teste_falhar_confirmacao BEFORE UPDATE ON orders FOR EACH ROW
@@ -378,6 +394,7 @@ test("Issue #10: confirmação e cancelamento com estoque em PostgreSQL", {
     await confirmar(registro, 500);
     assert.equal(await statusPedido(registro), "aberto");
     assert.deepEqual(await Promise.all([estoque(mouse), estoque(livro)]), [2, 2]);
+    assert.deepEqual(await saldosEVersoes(mouse, livro), antes);
   });
 
   await t.test("falha no cancelamento reverte a devolução de todos os itens", async () => {
@@ -385,6 +402,7 @@ test("Issue #10: confirmação e cancelamento com estoque em PostgreSQL", {
     const registro = await prepararPedido([{ produto: mouse, quantity: 2 }, { produto: livro }]);
     await confirmar(registro, 200);
     assert.deepEqual(await Promise.all([estoque(mouse), estoque(livro)]), [1, 1]);
+    const antes = await saldosEVersoes(mouse, livro);
 
     await dados.query(`
       CREATE TRIGGER teste_falhar_cancelamento BEFORE UPDATE ON orders FOR EACH ROW
@@ -394,6 +412,7 @@ test("Issue #10: confirmação e cancelamento com estoque em PostgreSQL", {
       await cancelar(registro, 500);
       assert.equal(await statusPedido(registro), "confirmado");
       assert.deepEqual(await Promise.all([estoque(mouse), estoque(livro)]), [1, 1]);
+      assert.deepEqual(await saldosEVersoes(mouse, livro), antes);
     } finally {
       await dados.query("DROP TRIGGER teste_falhar_cancelamento ON orders");
     }
