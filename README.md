@@ -13,10 +13,10 @@ para uma aplicação com persistência relacional e controle de acesso.
 Use **Authorize** no Swagger UI e informe somente o token JWT, sem o prefixo
 `Bearer`. O token é obtido em `POST /auth/login`.
 
-O Swagger descreve as rotas montadas atualmente na aplicação. A confirmação
-e o cancelamento de pedidos e os relatórios são integrados após a conclusão
-das Issues #10 e #11; seus contratos permanecem registrados no documento de
-contratos para orientar essa integração.
+O Swagger descreve as rotas montadas atualmente na aplicação, incluindo os
+quatro relatórios. A confirmação e o cancelamento de pedidos dependem da
+integração da Issue #10. Essas duas operações estão descritas no documento
+de contratos.
 
 ## Requisitos
 
@@ -93,6 +93,7 @@ As rotas que exigem autenticação recebem o token no cabeçalho
 | Produtos | `GET /produtos`, `GET /produtos/:id`, `POST /produtos`, `PUT /produtos/:id`, `DELETE /produtos/:id` |
 | Cupons | `POST /cupons`, `GET /cupons`, `DELETE /cupons/:id` |
 | Pedidos | `POST /pedidos`, `GET /pedidos`, `GET /pedidos/:id`, `POST /pedidos/:id/cupons` |
+| Relatórios | `GET /relatorios/faturamento`, `GET /relatorios/por-categoria`, `GET /relatorios/repasse`, `GET /relatorios/top-produtos` |
 
 O cadastro público aceita clientes e vendedores. Administradores são criados
 exclusivamente pelo seeder. As permissões por papel e propriedade estão

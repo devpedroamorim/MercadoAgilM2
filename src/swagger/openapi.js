@@ -76,6 +76,7 @@ export const openApiDocument = {
     { name: "Produtos" },
     { name: "Cupons" },
     { name: "Pedidos" },
+    { name: "Relatórios" },
   ],
   paths: {
     "/auth/registro": {
@@ -131,6 +132,7 @@ export const openApiDocument = {
           },
           400: { $ref: "#/components/responses/BadRequest" },
           401: { $ref: "#/components/responses/Unauthorized" },
+          429: erro("Muitas tentativas de login. Tente novamente mais tarde."),
         },
       },
     },
@@ -337,7 +339,7 @@ export const openApiDocument = {
         tags: ["Pedidos"],
         summary: "Criar pedido aberto",
         description:
-          "Disponível para cliente autenticado. O servidor consulta preços e estoque; não envie valores financeiros.",
+          "Disponível para cliente autenticado. Envie os IDs dos produtos e as quantidades. A API consulta os preços ao criar o pedido aberto e verifica o estoque na confirmação.",
         security: [{ BearerAuth: [] }],
         requestBody: requestBody("PedidoInput", {
           items: [
@@ -441,6 +443,108 @@ export const openApiDocument = {
           403: { $ref: "#/components/responses/Forbidden" },
           404: { $ref: "#/components/responses/NotFound" },
           409: { $ref: "#/components/responses/Conflict" },
+        },
+      },
+    },
+    "/relatorios/faturamento": {
+      get: {
+        tags: ["Relatórios"],
+        summary: "Consultar faturamento",
+        description: "Disponível para administradores. Considera somente pedidos confirmados e retorna valores zerados quando não há nenhum.",
+        security: [{ BearerAuth: [] }],
+        responses: {
+          200: {
+            description: "Faturamento, quantidade de pedidos confirmados e ticket médio.",
+            content: {
+              "application/json": {
+                schema: { $ref: "#/components/schemas/RelatorioFaturamento" },
+                example: { revenue: 193, order_count: 1, average_ticket: 193 },
+              },
+            },
+          },
+          401: { $ref: "#/components/responses/Unauthorized" },
+          403: { $ref: "#/components/responses/Forbidden" },
+        },
+      },
+    },
+    "/relatorios/por-categoria": {
+      get: {
+        tags: ["Relatórios"],
+        summary: "Consultar faturamento por categoria",
+        description: "Disponível para administradores. Soma o valor bruto dos itens de pedidos confirmados e ordena as categorias do maior faturamento para o menor.",
+        security: [{ BearerAuth: [] }],
+        responses: {
+          200: {
+            description: "Faturamento bruto por categoria.",
+            content: {
+              "application/json": {
+                schema: {
+                  type: "array",
+                  items: { $ref: "#/components/schemas/RelatorioCategoria" },
+                },
+                example: [
+                  { category_id: 1, category_name: "eletronicos", revenue: 120 },
+                  { category_id: 2, category_name: "livros", revenue: 80 },
+                ],
+              },
+            },
+          },
+          401: { $ref: "#/components/responses/Unauthorized" },
+          403: { $ref: "#/components/responses/Forbidden" },
+        },
+      },
+    },
+    "/relatorios/repasse": {
+      get: {
+        tags: ["Relatórios"],
+        summary: "Consultar repasse por vendedor",
+        description: "Considera somente pedidos confirmados. O administrador vê todos os repasses. O vendedor vê apenas o próprio repasse, identificado pelo token.",
+        security: [{ BearerAuth: [] }],
+        responses: {
+          200: {
+            description: "Valores brutos, comissões e repasses líquidos dos vendedores visíveis para a conta autenticada.",
+            content: {
+              "application/json": {
+                schema: {
+                  type: "array",
+                  items: { $ref: "#/components/schemas/RelatorioRepasse" },
+                },
+                example: [
+                  { seller_id: 1, store_name: "TechBahia", gross_value: 120, commission: 9.6, net_value: 110.4 },
+                ],
+              },
+            },
+          },
+          401: { $ref: "#/components/responses/Unauthorized" },
+          403: { $ref: "#/components/responses/Forbidden" },
+        },
+      },
+    },
+    "/relatorios/top-produtos": {
+      get: {
+        tags: ["Relatórios"],
+        summary: "Consultar os produtos mais vendidos",
+        description: "Disponível para administradores. Retorna até três produtos, ordenados pela quantidade vendida em pedidos confirmados.",
+        security: [{ BearerAuth: [] }],
+        responses: {
+          200: {
+            description: "Produtos mais vendidos e suas quantidades.",
+            content: {
+              "application/json": {
+                schema: {
+                  type: "array",
+                  maxItems: 3,
+                  items: { $ref: "#/components/schemas/RelatorioProduto" },
+                },
+                example: [
+                  { product_id: 1, name: "Mouse", quantity_sold: 1 },
+                  { product_id: 4, name: "Livro de JavaScript", quantity_sold: 1 },
+                ],
+              },
+            },
+          },
+          401: { $ref: "#/components/responses/Unauthorized" },
+          403: { $ref: "#/components/responses/Forbidden" },
         },
       },
     },
@@ -568,7 +672,13 @@ export const openApiDocument = {
         properties: {
           code: { type: "string", minLength: 3, maxLength: 255 },
           type: { type: "string", enum: ["percentual", "fixo", "frete"] },
-          value: { type: "number", minimum: 0 },
+          value: {
+            type: "number",
+            minimum: 0,
+            maximum: 9999999999.99,
+            multipleOf: 0.01,
+            description: "Para cupom percentual, use de 0 a 100. Para cupom fixo, informe o valor em reais. Para cupom de frete, use 0.",
+          },
           expires_at: {
             type: "string",
             format: "date-time",
@@ -577,6 +687,11 @@ export const openApiDocument = {
           minimum_value: { type: "number", minimum: 0, default: 0 },
           cumulative: { type: "boolean", default: false },
         },
+        oneOf: [
+          { properties: { type: { const: "percentual" }, value: { maximum: 100 } } },
+          { properties: { type: { const: "fixo" } } },
+          { properties: { type: { const: "frete" }, value: { const: 0 } } },
+        ],
       },
       Pedido: {
         type: "object",
@@ -644,6 +759,44 @@ export const openApiDocument = {
         additionalProperties: false,
         required: ["code"],
         properties: { code: { type: "string", minLength: 1, maxLength: 255 } },
+      },
+      RelatorioFaturamento: {
+        type: "object",
+        required: ["revenue", "order_count", "average_ticket"],
+        properties: {
+          revenue: { type: "number" },
+          order_count: { type: "integer" },
+          average_ticket: { type: "number" },
+        },
+      },
+      RelatorioCategoria: {
+        type: "object",
+        required: ["category_id", "category_name", "revenue"],
+        properties: {
+          category_id: { type: "integer" },
+          category_name: { type: "string" },
+          revenue: { type: "number" },
+        },
+      },
+      RelatorioRepasse: {
+        type: "object",
+        required: ["seller_id", "store_name", "gross_value", "commission", "net_value"],
+        properties: {
+          seller_id: { type: "integer" },
+          store_name: { type: "string" },
+          gross_value: { type: "number" },
+          commission: { type: "number" },
+          net_value: { type: "number" },
+        },
+      },
+      RelatorioProduto: {
+        type: "object",
+        required: ["product_id", "name", "quantity_sold"],
+        properties: {
+          product_id: { type: "integer" },
+          name: { type: "string" },
+          quantity_sold: { type: "integer" },
+        },
       },
       Mensagem: {
         type: "object",
