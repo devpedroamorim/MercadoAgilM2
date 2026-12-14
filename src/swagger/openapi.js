@@ -90,7 +90,7 @@ export const openApiDocument = {
           email: "cliente@email.com",
           password: "Senha123!",
           name: "Maria",
-          cpf: "52998224725",
+          cpf: "12345678143",
           state: "BA",
         }),
         responses: {
@@ -262,7 +262,7 @@ export const openApiDocument = {
         description: "Disponível apenas para administrador.",
         security: [{ BearerAuth: [] }],
         requestBody: requestBody("CupomInput", {
-          code: "BEMVINDO10",
+          code: "SWAGGER10",
           type: "percentual",
           value: 10,
           expires_at: "2027-12-31T23:59:59-03:00",
@@ -275,7 +275,7 @@ export const openApiDocument = {
             content: {
               "application/json": {
                 schema: { $ref: "#/components/schemas/Cupom" },
-                example: cupomExemplo,
+                example: { ...cupomExemplo, id: 4, code: "SWAGGER10" },
               },
             },
           },
@@ -684,7 +684,13 @@ export const openApiDocument = {
             format: "date-time",
             description: "Precisa ser uma data futura.",
           },
-          minimum_value: { type: "number", minimum: 0, default: 0 },
+          minimum_value: {
+            type: "number",
+            minimum: 0,
+            maximum: 9999999999.99,
+            multipleOf: 0.01,
+            default: 0,
+          },
           cumulative: { type: "boolean", default: false },
         },
         oneOf: [
@@ -747,8 +753,8 @@ export const openApiDocument = {
               additionalProperties: false,
               required: ["product_id", "quantity"],
               properties: {
-                product_id: { type: "integer", minimum: 1 },
-                quantity: { type: "integer", minimum: 1 },
+                product_id: { type: "integer", minimum: 1, maximum: 2147483647 },
+                quantity: { type: "integer", minimum: 1, maximum: 2147483647 },
               },
             },
           },
