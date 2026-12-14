@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-export const codigoCupomSchema = z.string().trim().min(3).max(255).toUpperCase();
+export const codigoCupomSchema = z.string().trim().min(3).toUpperCase().max(255);
 export const idCupomSchema = z.string().regex(/^\d+$/)
   .transform(Number).pipe(z.number().int().positive().max(2147483647));
 

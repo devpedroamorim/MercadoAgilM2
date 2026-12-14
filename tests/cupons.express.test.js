@@ -110,4 +110,13 @@ test("cupons exigem administrador e preservam vínculos de pedidos", async (t) =
   const recadastrado = await chamar("POST", "", 201, admin, { ...dados, code: " bemvindo10 " });
   assert.equal(recadastrado.code, cadastrado.code);
   assert.notEqual(recadastrado.id, cadastrado.id);
+
+  await t.test("cadastro limita o código após converter para maiúsculas", async () => {
+    const limite = await chamar("POST", "", 201, admin, { ...dados, code: "ß".repeat(127) + "a" });
+    assert.equal(limite.code, "S".repeat(254) + "A");
+
+    const quantidadeAntes = cupons.size;
+    await chamar("POST", "", 400, admin, { ...dados, code: "ß".repeat(128) });
+    assert.equal(cupons.size, quantidadeAntes);
+  });
 });
