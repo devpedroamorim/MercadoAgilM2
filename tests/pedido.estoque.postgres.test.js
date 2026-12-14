@@ -22,6 +22,7 @@ test("Issue #10: confirmação e cancelamento com estoque em PostgreSQL", {
   const usuarioCliente = usuarios.find(({ role }) => role === "cliente");
   const cliente = token("cliente");
   const trava = 8137029;
+  const limiteEstoque = 2_147_483_647;
 
   await dados.query(`
     CREATE FUNCTION teste_esperar_pedido() RETURNS trigger LANGUAGE plpgsql AS $$
@@ -244,6 +245,34 @@ test("Issue #10: confirmação e cancelamento com estoque em PostgreSQL", {
     }
   });
 
+  await t.test("devolução acima do limite preserva o pedido e todos os saldos até nova tentativa", async () => {
+    await Promise.all([definirEstoque(mouse, 3), definirEstoque(livro, 2)]);
+    const { data: pedido } = await chamar("POST", "/pedidos", cliente, {
+      items: [{ product_id: mouse.id, quantity: 1 }, { product_id: livro.id, quantity: 2 }],
+    }, 201);
+    await confirmar(pedido, 200);
+
+    const vendedor = await dependencias.Seller.findByPk(livro.seller_id);
+    const acesso = gerarTokenAcesso({ id: vendedor.user_id, papel: "vendedor" });
+    const repor = (stock) => chamar("PUT", `/produtos/${livro.id}`, acesso, {
+      name: livro.name, price: Number(livro.price), category_id: livro.category_id, stock,
+    }, 200);
+    await repor(limiteEstoque - 1);
+    const resposta = await cancelar(pedido);
+    assert.equal(await statusPedido(pedido), "confirmado");
+    assert.deepEqual(await Promise.all([estoque(mouse), estoque(livro)]), [2, limiteEstoque - 1]);
+    assert.equal(resposta.status, 409);
+    assert.deepEqual(resposta.data, {
+      erros: ["A devolução de Livro de JavaScript ultrapassaria o limite de estoque de 2147483647 unidades."],
+    });
+
+    await repor(limiteEstoque - 2);
+    await cancelar(pedido, 200);
+    assert.equal(await statusPedido(pedido), "cancelado");
+    await cancelar(pedido, 409);
+    assert.deepEqual(await Promise.all([estoque(mouse), estoque(livro)]), [3, limiteEstoque]);
+  });
+
   // Pausa a primeira transação antes de gravar o status e verifica que a segunda
   // realmente esperou pelo pedido ou pelo produto, sem depender de temporizadores.
   async function disputar(registro, primeira, segunda, tabela = "orders") {
@@ -305,6 +334,21 @@ test("Issue #10: confirmação e cancelamento com estoque em PostgreSQL", {
     assert.equal(await statusPedido(anterior), "cancelado");
     assert.equal(await statusPedido(novo), "confirmado");
     assert.equal(await estoque(mouse), 0);
+  });
+
+  await t.test("cancelamentos de pedidos distintos disputam a última unidade até o limite de estoque", async () => {
+    await definirEstoque(mouse, 2);
+    const primeiro = await prepararPedido([{ produto: mouse }]);
+    const segundo = await prepararPedido([{ produto: mouse }]);
+    await confirmar(primeiro, 200);
+    await confirmar(segundo, 200);
+    await definirEstoque(mouse, limiteEstoque - 1);
+
+    const respostas = await disputar(primeiro, () => cancelar(primeiro), () => cancelar(segundo), "products");
+    assert.deepEqual(respostas, [200, 409]);
+    assert.equal(await statusPedido(primeiro), "cancelado");
+    assert.equal(await statusPedido(segundo), "confirmado");
+    assert.equal(await estoque(mouse), limiteEstoque);
   });
 
   await t.test("falta de vários itens mantém o estoque e o pedido aberto", async () => {

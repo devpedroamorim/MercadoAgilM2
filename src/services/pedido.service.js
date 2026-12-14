@@ -196,7 +196,10 @@ export function criarServicoPedido({
             Object.assign(alteracoes, { subtotal, discount: descontos.total, shipping: frete.cobrado, total });
         }
 
-        await estoque.salvarAlteracoes();
+        const errosEstoque = await estoque.salvarAlteracoes();
+        if (errosEstoque?.length) {
+            throw new ErroPedido(errosEstoque, 409);
+        }
         await atualizarPedido(pedidoId, alteracoes, transacao);
         return confirma ? paraDetalhe({ ...atual, ...alteracoes }) : resultado.dados;
     });

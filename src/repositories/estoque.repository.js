@@ -1,3 +1,5 @@
+const LIMITE_ESTOQUE = 2_147_483_647; // products.stock é INTEGER no PostgreSQL.
+
 export function criarRepositorioEstoque({ Product }) {
   return {
     async bloquearEstoque(itens, transaction) {
@@ -41,11 +43,24 @@ export function criarRepositorioEstoque({ Product }) {
         devolver: (itens) => alterar(itens, 1),
 
         async salvarAlteracoes() {
+          // Confira todos os saldos sob a trava antes do primeiro UPDATE.
+          const erros = [];
+          for (const [id, saldo] of alteracoes) {
+            const nome = porId.get(id).name;
+            if (!Number.isInteger(saldo) || saldo < 0) {
+              erros.push(`Saldo de estoque inválido para ${nome}.`);
+            } else if (saldo > LIMITE_ESTOQUE) {
+              erros.push(`A devolução de ${nome} ultrapassaria o limite de estoque de ${LIMITE_ESTOQUE} unidades.`);
+            }
+          }
+          if (erros.length) return erros;
+
           for (const produto of produtos) {
             if (alteracoes.has(produto.id)) {
               await produto.update({ stock: alteracoes.get(produto.id) }, { transaction });
             }
           }
+          return erros;
         },
       };
     },

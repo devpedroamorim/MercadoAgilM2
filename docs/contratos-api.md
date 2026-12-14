@@ -728,6 +728,12 @@ Não exigimos corpo na requisição.
 Ao cancelar um pedido confirmado, devolvemos os produtos
 ao estoque.
 
+Se a devolução fizer o estoque de algum produto ultrapassar
+2.147.483.647 unidades, retornamos HTTP 409 com uma mensagem
+por produto afetado. O pedido continua confirmado e nenhum
+saldo é alterado. O cliente pode tentar novamente quando
+houver espaço no estoque para a devolução completa.
+
 Ao cancelar um pedido aberto, mantemos o estoque inalterado.
 
 A verificação e a mudança de status e, quando houver, a devolução
@@ -755,7 +761,7 @@ Preservamos os itens e valores históricos após o cancelamento.
 | 401    | Usuário não autenticado |
 | 403    | Usuário sem permissão   |
 | 404    | Pedido não encontrado   |
-| 409    | Pedido já cancelado     |
+| 409    | Pedido já cancelado ou devolução acima do limite de estoque |
 
 ## Relatórios
 
