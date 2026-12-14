@@ -5,6 +5,7 @@ import { initModels } from "./src/models/db/index.js";
 import { criarModuloAuth } from "./src/factories/auth.factory.js";
 import { criarModuloProduto } from "./src/factories/produto.factory.js";
 import { criarModuloPedido } from "./src/factories/pedido.factory.js";
+import { criarModuloRelatorio } from "./src/factories/relatorio.factory.js";
 import { criarRouterCupons } from "./src/factories/cupom.express.js";
 
 const porta = Number(process.env.PORT ?? 3000);
@@ -26,11 +27,15 @@ criarModuloProduto(models).configurarRotas(rotasProdutos);
 const rotasPedidos = express.Router();
 criarModuloPedido(dependencias).configurarRotas(rotasPedidos);
 
+const rotasRelatorios = express.Router();
+criarModuloRelatorio(dependencias).configurarRotas(rotasRelatorios);
+
 const app = criarAplicacao({
   rotasPorRecurso: {
     auth: rotasAuth,
     produtos: rotasProdutos,
     pedidos: rotasPedidos,
+    relatorios: rotasRelatorios,
     cupons: criarRouterCupons(dependencias)
   }
 });
@@ -43,4 +48,3 @@ const servidor = app.listen(porta, () => {
 
   console.info(`API MercadoÁgil disponível na porta ${portaEmUso}.`);
 });
-
