@@ -13,10 +13,9 @@ para uma aplicação com persistência relacional e controle de acesso.
 Use **Authorize** no Swagger UI e informe somente o token JWT, sem o prefixo
 `Bearer`. O token é obtido em `POST /auth/login`.
 
-O Swagger descreve as rotas montadas atualmente na aplicação, incluindo os
-quatro relatórios. A confirmação e o cancelamento de pedidos dependem da
-integração da Issue #10. Essas duas operações estão descritas no documento
-de contratos.
+O Swagger descreve autenticação, produtos, cupons, pedidos e relatórios.
+Para testar a confirmação e o cancelamento de pedidos e a atualização de
+produtos com `version`, use a versão que inclui a Issue #10.
 
 ## Requisitos
 
@@ -81,6 +80,22 @@ Execute a suíte automatizada:
 npm test
 ```
 
+### Testes de integração com PostgreSQL
+
+Defina as variáveis no ambiente do terminal que executa `npm test` para
+habilitar as respectivas suítes:
+
+- `PEDIDOS_TEST_DATABASE_URL` aponta para um PostgreSQL de testes com uma
+  conta que possa criar bancos. A suíte cria um banco isolado, aplica as
+  migrations e os seeders e remove o banco ao concluir. Para testar pedidos
+  e a atualização de estoque com controle de versão, use
+  `node --test tests/pedido.estoque.postgres.test.js tests/produto.versao.postgres.test.js`
+  na versão que inclui a Issue #10.
+- `TEST_DATABASE_URL` aponta para um banco exclusivo de testes com permissão
+  para criar schemas. As suítes de exclusão de produtos e cupons usam schemas
+  temporários. Para executar esses cenários, use
+  `node --test tests/delete-restrict.express.test.js tests/cupons-delete.postgres.test.js`.
+
 ## Rotas disponíveis
 
 Todas as respostas de erro usam o formato `{ "erros": ["mensagem"] }`.
@@ -92,7 +107,7 @@ As rotas que exigem autenticação recebem o token no cabeçalho
 | Autenticação | `POST /auth/registro`, `POST /auth/login` |
 | Produtos | `GET /produtos`, `GET /produtos/:id`, `POST /produtos`, `PUT /produtos/:id`, `DELETE /produtos/:id` |
 | Cupons | `POST /cupons`, `GET /cupons`, `DELETE /cupons/:id` |
-| Pedidos | `POST /pedidos`, `GET /pedidos`, `GET /pedidos/:id`, `POST /pedidos/:id/cupons` |
+| Pedidos | `POST /pedidos`, `GET /pedidos`, `GET /pedidos/:id`, `POST /pedidos/:id/cupons`, `POST /pedidos/:id/confirmar`, `POST /pedidos/:id/cancelar` |
 | Relatórios | `GET /relatorios/faturamento`, `GET /relatorios/por-categoria`, `GET /relatorios/repasse`, `GET /relatorios/top-produtos` |
 
 O cadastro público aceita clientes e vendedores. Administradores são criados

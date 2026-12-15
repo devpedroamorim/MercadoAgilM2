@@ -27,6 +27,30 @@ const idParameter = {
   example: 1,
 };
 
+const versaoProduto = {
+  type: "integer",
+  minimum: 1,
+  maximum: 2147483647,
+  description: "Versão atual do produto, retornada pela API.",
+};
+
+const produtoInput = {
+  type: "object",
+  additionalProperties: false,
+  required: ["name", "price", "stock", "category_id"],
+  properties: {
+    name: { type: "string", minLength: 2, maxLength: 255 },
+    price: {
+      type: "number",
+      exclusiveMinimum: 0,
+      maximum: 9999999999.99,
+      multipleOf: 0.01,
+    },
+    stock: { type: "integer", minimum: 0, maximum: 2147483647 },
+    category_id: { type: "integer", minimum: 1, maximum: 2147483647 },
+  },
+};
+
 const produtoExemplo = {
   id: 1,
   name: "Mouse",
@@ -34,6 +58,7 @@ const produtoExemplo = {
   stock: 20,
   seller_id: 1,
   category_id: 1,
+  version: 1,
 };
 
 const cupomExemplo = {
@@ -52,7 +77,7 @@ const pedidoExemplo = {
   status: "aberto",
   items: [
     { product_id: 1, quantity: 1, unit_price: 120 },
-    { product_id: 2, quantity: 1, unit_price: 80 },
+    { product_id: 4, quantity: 1, unit_price: 80 },
   ],
   coupons: [],
   subtotal: 200,
@@ -68,7 +93,8 @@ export const openApiDocument = {
     title: "MercadoÁgil M2 API",
     version: "1.0.0",
     description:
-      "API REST do marketplace MercadoÁgil. Rotas protegidas usam JWT Bearer. Os erros seguem o formato { erros: [\"mensagem\"] }.",
+      "API REST do marketplace MercadoÁgil. Rotas protegidas usam JWT Bearer. Os erros seguem o formato { erros: [\"mensagem\"] }. " +
+      "O versionamento de produtos e as rotas de confirmação e cancelamento requerem a integração da Issue #10.",
   },
   servers: [{ url: "/", description: "Servidor atual" }],
   tags: [
@@ -207,13 +233,15 @@ export const openApiDocument = {
         tags: ["Produtos"],
         summary: "Atualizar produto próprio",
         description:
-          "Disponível para o vendedor proprietário. O vendedor do produto não pode ser alterado por esta rota.",
+          "Disponível para o vendedor proprietário. Envie a versão obtida em GET /produtos/{id}. " +
+          "A API incrementa a versão ao salvar e retorna 409 se o produto mudou desde a consulta. O vendedor do produto é preservado.",
         security: [{ BearerAuth: [] }],
-        requestBody: requestBody("ProdutoInput", {
+        requestBody: requestBody("ProdutoAtualizacaoInput", {
           name: "Mouse sem fio",
           price: 150,
           stock: 25,
           category_id: 1,
+          version: 1,
         }),
         responses: {
           200: {
@@ -221,7 +249,7 @@ export const openApiDocument = {
             content: {
               "application/json": {
                 schema: { $ref: "#/components/schemas/Produto" },
-                example: { ...produtoExemplo, name: "Mouse sem fio", price: 150, stock: 25 },
+                example: { ...produtoExemplo, name: "Mouse sem fio", price: 150, stock: 25, version: 2 },
               },
             },
           },
@@ -229,6 +257,7 @@ export const openApiDocument = {
           401: { $ref: "#/components/responses/Unauthorized" },
           403: { $ref: "#/components/responses/Forbidden" },
           404: { $ref: "#/components/responses/NotFound" },
+          409: erro("Produto alterado desde a consulta. Recarregue e revise os dados antes de salvar."),
         },
       },
       delete: {
@@ -344,7 +373,7 @@ export const openApiDocument = {
         requestBody: requestBody("PedidoInput", {
           items: [
             { product_id: 1, quantity: 1 },
-            { product_id: 2, quantity: 1 },
+            { product_id: 4, quantity: 1 },
           ],
         }),
         responses: {
@@ -443,6 +472,87 @@ export const openApiDocument = {
           403: { $ref: "#/components/responses/Forbidden" },
           404: { $ref: "#/components/responses/NotFound" },
           409: { $ref: "#/components/responses/Conflict" },
+        },
+      },
+    },
+    "/pedidos/{id}/confirmar": {
+      parameters: [idParameter],
+      post: {
+        tags: ["Pedidos"],
+        summary: "Confirmar pedido aberto",
+        description:
+          "Disponível para o cliente proprietário. Revalida os cupons, verifica os itens em estoque e confirma o pedido na mesma transação.",
+        security: [{ BearerAuth: [] }],
+        responses: {
+          200: {
+            description: "Pedido confirmado com baixa no estoque.",
+            content: {
+              "application/json": {
+                schema: { $ref: "#/components/schemas/Pedido" },
+                example: {
+                  ...pedidoExemplo,
+                  status: "confirmado",
+                  coupons: ["BEMVINDO10", "PDA15"],
+                  discount: 35,
+                  total: 193,
+                },
+              },
+            },
+          },
+          400: { $ref: "#/components/responses/BadRequest" },
+          401: { $ref: "#/components/responses/Unauthorized" },
+          403: { $ref: "#/components/responses/Forbidden" },
+          404: { $ref: "#/components/responses/NotFound" },
+          409: {
+            description: "Estoque insuficiente, cupom inválido ou pedido fora do estado aberto.",
+            content: {
+              "application/json": {
+                schema: { $ref: "#/components/schemas/Erro" },
+                example: {
+                  erros: [
+                    "Estoque insuficiente: Mouse (pedido 3, disponível 1)",
+                    "Estoque insuficiente: Livro de JavaScript (pedido 2, disponível 0)",
+                  ],
+                },
+              },
+            },
+          },
+        },
+      },
+    },
+    "/pedidos/{id}/cancelar": {
+      parameters: [idParameter],
+      post: {
+        tags: ["Pedidos"],
+        summary: "Cancelar pedido",
+        description:
+          "Disponível para o cliente proprietário. Devolve o estoque de pedidos confirmados uma única vez e preserva o estoque de pedidos abertos.",
+        security: [{ BearerAuth: [] }],
+        responses: {
+          200: {
+            description: "Pedido cancelado.",
+            content: {
+              "application/json": {
+                schema: {
+                  type: "object",
+                  required: ["id", "status"],
+                  properties: {
+                    id: { type: "integer" },
+                    status: { type: "string", const: "cancelado" },
+                  },
+                },
+                example: { id: 1, status: "cancelado" },
+              },
+            },
+          },
+          400: { $ref: "#/components/responses/BadRequest" },
+          401: { $ref: "#/components/responses/Unauthorized" },
+          403: { $ref: "#/components/responses/Forbidden" },
+          404: { $ref: "#/components/responses/NotFound" },
+          409: {
+            ...erro("Este pedido já está cancelado."),
+            description: "Pedido já cancelado ou devolução de estoque recusada.",
+          },
         },
       },
     },
@@ -626,7 +736,7 @@ export const openApiDocument = {
       },
       Produto: {
         type: "object",
-        required: ["id", "name", "price", "stock", "seller_id", "category_id"],
+        required: ["id", "name", "price", "stock", "seller_id", "category_id", "version"],
         properties: {
           id: { type: "integer", example: 1 },
           name: { type: "string", example: "Mouse" },
@@ -634,22 +744,16 @@ export const openApiDocument = {
           stock: { type: "integer", example: 20 },
           seller_id: { type: "integer", example: 1 },
           category_id: { type: "integer", example: 1 },
+          version: versaoProduto,
         },
       },
-      ProdutoInput: {
-        type: "object",
-        additionalProperties: false,
-        required: ["name", "price", "stock", "category_id"],
+      ProdutoInput: produtoInput,
+      ProdutoAtualizacaoInput: {
+        ...produtoInput,
+        required: [...produtoInput.required, "version"],
         properties: {
-          name: { type: "string", minLength: 2, maxLength: 255 },
-          price: {
-            type: "number",
-            exclusiveMinimum: 0,
-            maximum: 9999999999.99,
-            multipleOf: 0.01,
-          },
-          stock: { type: "integer", minimum: 0, maximum: 2147483647 },
-          category_id: { type: "integer", minimum: 1, maximum: 2147483647 },
+          ...produtoInput.properties,
+          version: versaoProduto,
         },
       },
       Cupom: {
