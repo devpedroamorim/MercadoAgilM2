@@ -23,7 +23,9 @@ export function configurarRotasPedido(router, controller) {
     router.post("/", somenteCliente, validarCriacao, controller.criar);
     router.get("/", clienteOuAdmin, controller.listar);
     router.get("/:id", clienteOuAdmin, validarId, controller.buscar);
-    router.post("/:id/cupons", somenteCliente, validarCupom, controller.aplicarCupom)
+    router.post("/:id/cupons", somenteCliente, validarCupom, controller.aplicarCupom);
+    router.post("/:id/confirmar", somenteCliente, validarId, controller.confirmar);
+    router.post("/:id/cancelar", somenteCliente, validarId, controller.cancelar);
 
     return router;
 }

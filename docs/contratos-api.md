@@ -151,6 +151,11 @@ da conta não deve ser confundido com o identificador do perfil.
 
 ## Produtos
 
+Os dois GETs, o POST e o PUT retornam `version`, um número inteiro positivo.
+O produto começa na versão 1. O servidor define esse valor no cadastro.
+Cada edição aceita, baixa ou devolução de estoque incrementa a versão na mesma
+gravação. Uma transação revertida ou operação recusada não avança a versão.
+
 ### GET /produtos
 
 Listamos os produtos disponíveis no marketplace.
@@ -166,6 +171,7 @@ Listamos os produtos disponíveis no marketplace.
     "name": "Mouse",
     "price": 120.0,
     "stock": 20,
+    "version": 1,
     "seller_id": 1,
     "category_id": 1
   },
@@ -174,6 +180,7 @@ Listamos os produtos disponíveis no marketplace.
     "name": "Livro de JavaScript",
     "price": 80.0,
     "stock": 15,
+    "version": 1,
     "seller_id": 2,
     "category_id": 2
   }
@@ -196,6 +203,7 @@ Consultamos um produto específico pelo ID.
   "name": "Mouse",
   "price": 120.0,
   "stock": 20,
+  "version": 1,
   "seller_id": 1,
   "category_id": 1
 }
@@ -235,6 +243,7 @@ Identificamos o vendedor através do token JWT.
   "name": "Mouse",
   "price": 120.0,
   "stock": 20,
+  "version": 1,
   "seller_id": 1,
   "category_id": 1
 }
@@ -253,6 +262,10 @@ Identificamos o vendedor através do token JWT.
 
 Atualizamos as informações de um produto.
 
+Somente o PUT exige `version` no corpo. Envie a versão da leitura que
+originou a edição, mesmo ao alterar apenas o preço. A gravação verifica
+o ID e a versão juntos. Uma versão obsoleta impede a alteração de todos os campos.
+
 **Acesso:** Vendedor proprietário do produto.
 
 #### Requisição
@@ -262,6 +275,7 @@ Atualizamos as informações de um produto.
   "name": "Mouse sem fio",
   "price": 150.0,
   "stock": 25,
+  "version": 1,
   "category_id": 1
 }
 ```
@@ -274,6 +288,7 @@ Atualizamos as informações de um produto.
   "name": "Mouse sem fio",
   "price": 150.0,
   "stock": 25,
+  "version": 2,
   "seller_id": 1,
   "category_id": 1
 }
@@ -292,6 +307,18 @@ através desta rota.
 | 401    | Usuário não autenticado             |
 | 403    | Usuário sem permissão               |
 | 404    | Produto ou categoria não encontrada |
+| 409    | Versão do produto desatualizada     |
+
+A ausência de `version` ou um valor que não seja um número inteiro positivo
+retorna HTTP 400. Para uma versão obsoleta, a resposta HTTP 409 é
+
+```json
+{"erros":["Produto alterado desde a consulta. Recarregue e revise os dados antes de salvar."]}
+```
+
+Após o conflito, consulte o produto novamente, revise o rascunho com o vendedor
+e reaplique apenas as mudanças desejadas. Trocar a versão e reenviar automaticamente
+o saldo antigo pode desfazer uma venda.
 
 ### DELETE /produtos/:id
 
@@ -728,6 +755,12 @@ Não exigimos corpo na requisição.
 Ao cancelar um pedido confirmado, devolvemos os produtos
 ao estoque.
 
+Se a devolução fizer o estoque de algum produto ultrapassar
+2.147.483.647 unidades, retornamos HTTP 409 com uma mensagem
+por produto afetado. O pedido continua confirmado e nenhum
+saldo é alterado. O cliente pode tentar novamente quando
+houver espaço no estoque para a devolução completa.
+
 Ao cancelar um pedido aberto, mantemos o estoque inalterado.
 
 A verificação e a mudança de status e, quando houver, a devolução
@@ -755,7 +788,7 @@ Preservamos os itens e valores históricos após o cancelamento.
 | 401    | Usuário não autenticado |
 | 403    | Usuário sem permissão   |
 | 404    | Pedido não encontrado   |
-| 409    | Pedido já cancelado     |
+| 409    | Pedido já cancelado ou devolução acima do limite de estoque |
 
 ## Relatórios
 

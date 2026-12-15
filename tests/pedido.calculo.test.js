@@ -79,6 +79,12 @@ test("o teto de 30% vale para percentual e fixo juntos", () => {
   assert.equal(resultado.discount, 30);
 });
 
+test("o teto de 30% arredonda meio centavo para cima", () => {
+  const fixo = cupom("FIXO30", "fixo", 30, 0, false);
+  const resultado = valores([{ ...mouse, unit_price: 80.05 }], [fixo], "SP");
+  assert.equal(resultado.discount, 24.02);
+});
+
 test("o total nunca fica negativo", () => {
   const enorme = cupom("ENORME", "fixo", 100, 0, true);
   const resultado = valores([{ ...mouse, unit_price: 10 }], [enorme], "SP");

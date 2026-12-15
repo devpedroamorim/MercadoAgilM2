@@ -43,6 +43,7 @@ Table products {
   name varchar [not null]
   price decimal(12,2) [not null]
   stock integer [not null, default: 0]
+  version integer [not null, default: 1, note: 'Versão positiva para controle de edição e movimentações de estoque']
 }
 
 

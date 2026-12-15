@@ -174,6 +174,10 @@ export function criarRepositorioPedido({
 
         buscarPedidoPorId,
 
+        atualizarPedido(id, dados, transacao) {
+            return Order.update(dados, { where: { id }, transaction: transacao });
+        },
+
         async buscarCupomPorCodigo(codigo, { transacao, travar = false } = {}) {
             const cupom = await Coupon.findOne({
                 where: { code: codigo },
