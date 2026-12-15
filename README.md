@@ -59,9 +59,9 @@ npm run db:migrate
 npm run db:seed:all
 ```
 
-O seeder de demonstração só é permitido com `NODE_ENV=development`; ele
-cria dados de teste e um administrador cuja senha vem de
-`SEED_ADMIN_PASSWORD`. Não execute o seeder de demonstração em produção.
+O seeder é exclusivo de ambientes locais e de demonstração. Ele exige
+`NODE_ENV=development`, cria dados de teste e configura a senha do
+administrador a partir de `SEED_ADMIN_PASSWORD`.
 
 Inicie a API:
 
@@ -154,5 +154,48 @@ Contribuições do M2, conforme a divisão do squad:
 - **Laranja — relatórios, documentação e publicação:** Marlon Nevas da Mota,
   Poliana Gonçalves Dias e Bruna Stefany dos Santos Brozzi.
 
-As URLs públicas da API e do Swagger serão adicionadas após a publicação
-prevista na Issue #14.
+## Deploy no Render
+
+A URL base da API é `https://mercadoagilm2.onrender.com`. A consulta pública
+do catálogo verifica se a API consegue acessar o PostgreSQL. [GET /produtos](https://mercadoagilm2.onrender.com/produtos)
+
+Use a interface publicada para consultar os contratos e testar as rotas com
+o token retornado pelo login. [Swagger no Render](https://mercadoagilm2.onrender.com/docs/)
+
+### Configuração do serviço
+
+Crie um PostgreSQL gerenciado e um Web Service Node na mesma região. Conecte
+o Web Service ao repositório do squad e selecione a branch `main`.
+
+| Campo no Render | Configuração |
+| --- | --- |
+| Build Command | `npm ci --include=dev` |
+| Start Command | `npm run db:migrate && npm start` |
+| `DATABASE_URL` | URL interna do PostgreSQL do Render |
+| `JWT_SECRET` | Chave própria do ambiente, com 32 bytes aleatórios em hexadecimal |
+| `NODE_ENV` | `production` |
+
+O build inclui o `sequelize-cli` para que o comando de início aplique as
+migrations antes de subir a API. Cadastre os valores secretos nas variáveis
+de ambiente do Render.
+
+### Carga inicial exclusiva da demonstração
+
+Use esta carga somente em um banco vazio dedicado à demonstração. No Render,
+essa instrução se aplica ao serviço de demonstração do MercadoÁgil. Para um
+serviço com dados reais, o Start Command é `npm run db:migrate && npm start`.
+
+Defina `SEED_ADMIN_PASSWORD` com uma senha própria para as contas de teste.
+No serviço de demonstração, use temporariamente este Start Command:
+
+```bash
+npm run db:migrate && NODE_ENV=development npm run db:seed:all && npm start
+```
+
+Depois de conferir os dados em `/produtos`, restaure
+`npm run db:migrate && npm start`. O prefixo `NODE_ENV=development` vale
+somente para a execução do seed. Mantenha `NODE_ENV=production` na
+configuração normal da API no Render.
+
+O serviço usa a URL pública do repositório como fonte. Após novos merges na
+`main`, atualize a API pelo painel em **Manual Deploy → Deploy latest commit**.
