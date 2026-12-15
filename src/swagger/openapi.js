@@ -93,8 +93,7 @@ export const openApiDocument = {
     title: "MercadoÁgil M2 API",
     version: "1.0.0",
     description:
-      "API REST do marketplace MercadoÁgil. Rotas protegidas usam JWT Bearer. Os erros seguem o formato { erros: [\"mensagem\"] }. " +
-      "O versionamento de produtos e as rotas de confirmação e cancelamento requerem a integração da Issue #10.",
+      "API REST do marketplace MercadoÁgil. Rotas protegidas usam JWT Bearer. Os erros seguem o formato { erros: [\"mensagem\"] }.",
   },
   servers: [{ url: "/", description: "Servidor atual" }],
   tags: [

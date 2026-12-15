@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { autenticar, autorizarPapeis } from "../middlewares/auth.middleware.js";
 import { validarRequisicao } from "../middlewares/validar-requisicao.js";
-import { produtoHttpSchema, idSchema } from "../schemas/produtoSchema.js";
+import { produtoHttpSchema, atualizarProdutoHttpSchema, idSchema } from "../schemas/produtoSchema.js";
 
 const paramsSchema = z.object({ id: idSchema });
 
@@ -9,7 +9,7 @@ export function configurarRotasProduto(router, controller) {
     const somenteVendedor = [autenticar, autorizarPapeis("vendedor")];
     const validarId = validarRequisicao({ params: paramsSchema });
     const validarCorpo = validarRequisicao({ body: produtoHttpSchema });
-    const validarIdECorpo = validarRequisicao({ params: paramsSchema, body: produtoHttpSchema });
+    const validarIdECorpo = validarRequisicao({ params: paramsSchema, body: atualizarProdutoHttpSchema });
 
     // consultas públicas
     router.get("/", controller.listar);

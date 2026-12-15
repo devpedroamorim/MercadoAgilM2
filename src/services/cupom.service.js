@@ -45,7 +45,15 @@ export function criarServicoDeletarCupom({ repositorio }) {
       if (resultado === "ausente") throw new ErroCupom("Cupom não encontrado.", 404);
       if (resultado === "vinculado") throw new ErroCupom("Cupom associado a um pedido.", 409);
     } catch (erro) {
-      if (erro.name === "SequelizeForeignKeyConstraintError") {
+      // PostgreSQL pode retornar 23001 (RESTRICT) como SequelizeDatabaseError.
+      const codigo = erro?.original?.code ?? erro?.parent?.code ?? erro?.code;
+      const restricao = erro?.original?.constraint ?? erro?.parent?.constraint
+          ?? erro?.constraint ?? erro?.index;
+      if (
+          (erro?.name === "SequelizeForeignKeyConstraintError" ||
+              codigo === "23001" || codigo === "23503") &&
+          (!restricao || restricao === "order_coupons_coupon_id_fkey")
+      ) {
         throw new ErroCupom("Cupom associado a um pedido.", 409);
       }
       throw erro;

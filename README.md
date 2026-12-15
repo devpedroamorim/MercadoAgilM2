@@ -14,8 +14,8 @@ Use **Authorize** no Swagger UI e informe somente o token JWT, sem o prefixo
 `Bearer`. O token é obtido em `POST /auth/login`.
 
 O Swagger descreve autenticação, produtos, cupons, pedidos e relatórios.
-Para testar a confirmação e o cancelamento de pedidos e a atualização de
-produtos com `version`, use a versão que inclui a Issue #10.
+Também documenta a confirmação e o cancelamento de pedidos e a atualização
+de produtos com `version`.
 
 ## Requisitos
 
@@ -82,15 +82,14 @@ npm test
 
 ### Testes de integração com PostgreSQL
 
-Defina as variáveis no ambiente do terminal que executa `npm test` para
-habilitar as respectivas suítes:
+As variáveis abaixo habilitam as respectivas suítes ao executar `npm test`.
 
 - `PEDIDOS_TEST_DATABASE_URL` aponta para um PostgreSQL de testes com uma
   conta que possa criar bancos. A suíte cria um banco isolado, aplica as
-  migrations e os seeders e remove o banco ao concluir. Para testar pedidos
-  e a atualização de estoque com controle de versão, use
-  `node --test tests/pedido.estoque.postgres.test.js tests/produto.versao.postgres.test.js`
-  na versão que inclui a Issue #10.
+  migrations e os seeders e remove o banco ao concluir. Os testes cobrem
+  criação de pedido, aplicação de cupons, confirmação, cancelamento e
+  atualização de estoque com controle de versão. Para rodar esses cenários,
+  use `node --test tests/pedido.estoque.postgres.test.js tests/produto.versao.postgres.test.js`.
 - `TEST_DATABASE_URL` aponta para um banco exclusivo de testes com permissão
   para criar schemas. As suítes de exclusão de produtos e cupons usam schemas
   temporários. Para executar esses cenários, use

@@ -41,6 +41,7 @@ export function initModels(sequelize) {
     name: { type: DataTypes.STRING, allowNull: false },
     price: { type: DataTypes.DECIMAL(12, 2), allowNull: false, validate: { min: 0.01 } },
     stock: { type: DataTypes.INTEGER, allowNull: false, defaultValue: 0, validate: { min: 0 } },
+    version: { type: DataTypes.INTEGER, allowNull: false, defaultValue: 1, validate: { min: 1 } },
   }, { tableName: 'products', timestamps: false });
 
   const Order = sequelize.define('Order', {

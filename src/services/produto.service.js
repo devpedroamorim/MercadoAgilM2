@@ -1,4 +1,4 @@
-import { produtoHttpSchema, idSchema } from "../schemas/produtoSchema.js";
+import { produtoHttpSchema, atualizarProdutoHttpSchema, idSchema } from "../schemas/produtoSchema.js";
 
 export class ErroProduto extends Error {
     constructor(mensagem, status = 400) {
@@ -102,13 +102,14 @@ export function criarServicoProduto({
 
         // atualizar um produto já existente
         async atualizar(id, dados, usuarioId) {
-            const produto = validarDados(dados);
+            const produto = validar(atualizarProdutoHttpSchema, dados, "Dados de produto inválidos.");
             const atual = await buscarDoVendedor(id, usuarioId);
             await validarCategoria(produto.category_id);
             const atualizado = await atualizarProduto(atual.id, produto);
 
             if (!atualizado) {
-                throw new ErroProduto("Produto não encontrado.", 404);
+                await buscar(atual.id);
+                throw new ErroProduto("Produto alterado desde a consulta. Recarregue e revise os dados antes de salvar.", 409);
             }
 
             return atualizado;
@@ -131,7 +132,15 @@ export function criarServicoProduto({
                 }
             } catch (erro) {
                 // o banco recusa se um pedido surgir entre a verificação e a exclusão
-                if (erro?.name === "SequelizeForeignKeyConstraintError") {
+                // PostgreSQL pode retornar 23001 (RESTRICT) como SequelizeDatabaseError.
+                const codigo = erro?.original?.code ?? erro?.parent?.code ?? erro?.code;
+                const restricao = erro?.original?.constraint ?? erro?.parent?.constraint
+                    ?? erro?.constraint ?? erro?.index;
+                if (
+                    (erro?.name === "SequelizeForeignKeyConstraintError" ||
+                        codigo === "23001" || codigo === "23503") &&
+                    (!restricao || restricao === "order_items_product_id_fkey")
+                ) {
                     throw new ErroProduto("Produto associado a um pedido.", 409);
                 }
 
