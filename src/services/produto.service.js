@@ -131,7 +131,15 @@ export function criarServicoProduto({
                 }
             } catch (erro) {
                 // o banco recusa se um pedido surgir entre a verificação e a exclusão
-                if (erro?.name === "SequelizeForeignKeyConstraintError") {
+                // PostgreSQL pode retornar 23001 (RESTRICT) como SequelizeDatabaseError.
+                const codigo = erro?.original?.code ?? erro?.parent?.code ?? erro?.code;
+                const restricao = erro?.original?.constraint ?? erro?.parent?.constraint
+                    ?? erro?.constraint ?? erro?.index;
+                if (
+                    (erro?.name === "SequelizeForeignKeyConstraintError" ||
+                        codigo === "23001" || codigo === "23503") &&
+                    (!restricao || restricao === "order_items_product_id_fkey")
+                ) {
                     throw new ErroProduto("Produto associado a um pedido.", 409);
                 }
 
