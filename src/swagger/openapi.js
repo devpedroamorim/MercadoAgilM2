@@ -389,6 +389,7 @@ export const openApiDocument = {
           401: { $ref: "#/components/responses/Unauthorized" },
           403: { $ref: "#/components/responses/Forbidden" },
           404: { $ref: "#/components/responses/NotFound" },
+          409: erro("Produto ou cliente removido durante a criação do pedido."),
         },
       },
       get: {
@@ -480,7 +481,9 @@ export const openApiDocument = {
         tags: ["Pedidos"],
         summary: "Confirmar pedido aberto",
         description:
-          "Disponível para o cliente proprietário. Revalida os cupons, verifica os itens em estoque e confirma o pedido na mesma transação.",
+          "Disponível para o cliente proprietário. Revalida os cupons, verifica os itens em estoque e confirma o pedido na mesma transação. " +
+          "Para reproduzir o pedido de R$ 193,00, entre com um cliente do Nordeste e crie um pedido com um Mouse (ID 1) e um Livro de JavaScript (ID 4). " +
+          "Aplique primeiro BEMVINDO10 e depois PDA15 em duas chamadas a POST /pedidos/{id}/cupons. Em seguida, confirme o pedido.",
         security: [{ BearerAuth: [] }],
         responses: {
           200: {

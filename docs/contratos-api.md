@@ -176,7 +176,7 @@ Listamos os produtos disponíveis no marketplace.
     "category_id": 1
   },
   {
-    "id": 2,
+    "id": 4,
     "name": "Livro de JavaScript",
     "price": 80.0,
     "stock": 15,
@@ -467,7 +467,7 @@ Identificamos o cliente através do token JWT.
       "quantity": 1
     },
     {
-      "product_id": 2,
+      "product_id": 4,
       "quantity": 1
     }
   ]
@@ -488,7 +488,7 @@ Identificamos o cliente através do token JWT.
       "unit_price": 120.0
     },
     {
-      "product_id": 2,
+      "product_id": 4,
       "quantity": 1,
       "unit_price": 80.0
     }
@@ -523,6 +523,7 @@ Neste exemplo, consideramos um cliente da região Nordeste.
 | 401    | Usuário não autenticado         |
 | 403    | Usuário sem permissão           |
 | 404    | Produto não encontrado          |
+| 409    | Produto ou cliente removido     |
 
 ### GET /pedidos
 
@@ -577,7 +578,7 @@ Consultamos os detalhes de um pedido.
       "unit_price": 120.0
     },
     {
-      "product_id": 2,
+      "product_id": 4,
       "quantity": 1,
       "unit_price": 80.0
     }
@@ -628,7 +629,7 @@ Aplicamos um cupom a um pedido aberto.
       "unit_price": 120.0
     },
     {
-      "product_id": 2,
+      "product_id": 4,
       "quantity": 1,
       "unit_price": 80.0
     }
@@ -692,8 +693,10 @@ e comissões registrados nos itens.
 
 #### Resposta — 200 OK
 
-Utilizamos o pedido de exemplo da rubrica, com os cupons
-BEMVINDO10 e PDA15 já aplicados.
+Para reproduzir o pedido de R$ 193,00 da rubrica, use um cliente do
+Nordeste e inclua um Mouse (ID 1) e um Livro de JavaScript (ID 4).
+Aplique primeiro o cupom BEMVINDO10 e depois o PDA15, em duas chamadas
+a `POST /pedidos/:id/cupons`. Em seguida, confirme o pedido.
 
 ```json
 {
@@ -707,7 +710,7 @@ BEMVINDO10 e PDA15 já aplicados.
       "unit_price": 120.0
     },
     {
-      "product_id": 2,
+      "product_id": 4,
       "quantity": 1,
       "unit_price": 80.0
     }
@@ -895,7 +898,7 @@ Retornamos os três produtos mais vendidos por quantidade.
     "quantity_sold": 1
   },
   {
-    "product_id": 2,
+    "product_id": 4,
     "name": "Livro de JavaScript",
     "quantity_sold": 1
   }
