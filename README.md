@@ -59,9 +59,9 @@ npm run db:migrate
 npm run db:seed:all
 ```
 
-O seeder de demonstração só é permitido com `NODE_ENV=development`; ele
-cria dados de teste e um administrador cuja senha vem de
-`SEED_ADMIN_PASSWORD`. Não execute o seeder de demonstração em produção.
+O seeder é exclusivo de ambientes locais e de demonstração. Ele exige
+`NODE_ENV=development`, cria dados de teste e configura a senha do
+administrador a partir de `SEED_ADMIN_PASSWORD`.
 
 Inicie a API:
 
@@ -179,17 +179,23 @@ O build inclui o `sequelize-cli` para que o comando de início aplique as
 migrations antes de subir a API. Cadastre os valores secretos nas variáveis
 de ambiente do Render.
 
-Em um banco vazio de demonstração, defina `SEED_ADMIN_PASSWORD` com uma senha
-própria para as contas de teste. Aplique a carga inicial usando temporariamente
-este Start Command:
+### Carga inicial exclusiva da demonstração
+
+Use esta carga somente em um banco vazio dedicado à demonstração. No Render,
+essa instrução se aplica ao serviço de demonstração do MercadoÁgil. Para um
+serviço com dados reais, o Start Command é `npm run db:migrate && npm start`.
+
+Defina `SEED_ADMIN_PASSWORD` com uma senha própria para as contas de teste.
+No serviço de demonstração, use temporariamente este Start Command:
 
 ```bash
 npm run db:migrate && NODE_ENV=development npm run db:seed:all && npm start
 ```
 
 Depois de conferir os dados em `/produtos`, restaure
-`npm run db:migrate && npm start`. A configuração de desenvolvimento vale
-somente para a execução do seed.
+`npm run db:migrate && npm start`. O prefixo `NODE_ENV=development` vale
+somente para a execução do seed. Mantenha `NODE_ENV=production` na
+configuração normal da API no Render.
 
 O serviço usa a URL pública do repositório como fonte. Após novos merges na
 `main`, atualize a API pelo painel em **Manual Deploy → Deploy latest commit**.
