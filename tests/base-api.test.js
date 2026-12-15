@@ -41,6 +41,24 @@ test("monta os routers por recurso no prefixo correspondente", async () => {
   });
 });
 
+test("expõe a especificação OpenAPI e a interface Swagger", async () => {
+  const app = criarAplicacao({ logger: () => {} });
+
+  await comServidor(app, async (baseUrl) => {
+    const especificacao = await fetch(`${baseUrl}/openapi.json`);
+    assert.equal(especificacao.status, 200);
+
+    const documento = await especificacao.json();
+    assert.equal(documento.openapi, "3.1.0");
+    assert.ok(documento.paths["/auth/login"]);
+    assert.ok(documento.components.securitySchemes.BearerAuth);
+
+    const swagger = await fetch(`${baseUrl}/docs/`);
+    assert.equal(swagger.status, 200);
+    assert.match(swagger.headers.get("content-type"), /text\/html/);
+  });
+});
+
 test("valida o corpo e os parâmetros com o middleware Zod", async () => {
   const produtos = express.Router();
   const validarProduto = validarRequisicao({
