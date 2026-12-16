@@ -92,6 +92,21 @@ export function criarServicoProduto({
         listar: () => listarProdutos(),
         buscar,
 
+        async listarMeus(usuarioId) {
+            const vendedor = await obterVendedor(usuarioId);
+            // Nunca consultar o catálogo geral quando o vínculo estiver inválido.
+            const sellerId = Number(vendedor.id);
+            if (!Number.isSafeInteger(sellerId) || sellerId <= 0) {
+                throw new ErroProduto("Usuário sem permissão.", 403);
+            }
+            return {
+                seller_id: sellerId,
+                store_name: vendedor.store_name,
+                products: await listarProdutos(sellerId)
+            };
+        },
+        buscarMeu: buscarDoVendedor,
+
         // criar um novo produto
         async criar(dados, usuarioId) {
             const produto = validarDados(dados);
@@ -149,3 +164,4 @@ export function criarServicoProduto({
         }
     };
 }
+

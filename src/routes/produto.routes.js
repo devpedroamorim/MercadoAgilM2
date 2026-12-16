@@ -11,6 +11,10 @@ export function configurarRotasProduto(router, controller) {
     const validarCorpo = validarRequisicao({ body: produtoHttpSchema });
     const validarIdECorpo = validarRequisicao({ params: paramsSchema, body: atualizarProdutoHttpSchema });
 
+    // Rotas privadas da loja: devem preceder /:id.
+    router.get("/meus", somenteVendedor, controller.listarMeus);
+    router.get("/meus/:id", somenteVendedor, validarId, controller.buscarMeu);
+
     // consultas públicas
     router.get("/", controller.listar);
     router.get( "/:id", validarId, controller.buscar);
@@ -22,3 +26,4 @@ export function configurarRotasProduto(router, controller) {
 
     return router;
 }
+

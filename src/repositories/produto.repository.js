@@ -40,8 +40,11 @@ export function criarRepositorioProduto({
     }
 
     return {
-        async listarProdutos() {
-            const produtos = await Product.findAll({ order: [["id", "ASC"]] });
+        async listarProdutos(sellerId) {
+            const produtos = await Product.findAll({
+                ...(sellerId === undefined ? {} : { where: { seller_id: sellerId } }),
+                order: [["id", "ASC"]]
+            });
             return produtos.map(formatar);
         },
 
@@ -84,3 +87,4 @@ export function criarRepositorioProduto({
         }
     };
 }
+
