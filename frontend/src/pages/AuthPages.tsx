@@ -2,7 +2,7 @@ import { useState } from 'react'
 import type { FormEvent } from 'react'
 import { Link, Navigate, useNavigate, useLocation } from 'react-router-dom'
 import { Brand, Field, Feedback } from '../components/UI'
-import { useAuth, homeFor } from '../contexts/Auth'
+import { useAuth, homeFor } from '../contexts/AuthContext'
 import { register } from '../services/auth.service'
 import { useAction } from '../utils/ui'
 const states = 'AC AL AP AM BA CE DF ES GO MA MT MS MG PA PB PR PE PI RJ RN RS RO RR SC SP SE TO'.split(' ')

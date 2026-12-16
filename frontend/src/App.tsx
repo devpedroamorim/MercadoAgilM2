@@ -1,5 +1,6 @@
 import { BrowserRouter, Navigate, Route, Routes, Outlet } from 'react-router-dom'
-import { AuthProvider, useAuth, homeFor } from './contexts/Auth'
+import { AuthProvider } from './contexts/Auth'
+import { useAuth, homeFor } from './contexts/AuthContext'
 import { CartProvider } from './contexts/Cart'
 import { Layout } from './components/Layout'
 import { AuthPage } from './pages/AuthPages'

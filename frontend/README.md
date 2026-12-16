@@ -29,6 +29,10 @@ Por padrão, o navegador envia requisições para `/api`. Em desenvolvimento, o 
 
 Para usar outra origem, defina `VITE_API_URL` em `frontend/.env.local` e reinicie o Vite. A API precisa permitir a origem da interface quando os domínios ou portas forem diferentes. Em produção, configure a URL antes do build ou encaminhe `/api` no servidor web. O proxy de desenvolvimento não acompanha os arquivos estáticos. Configure também o retorno de `index.html` nas rotas da interface para permitir acesso por link direto.
 
+### Catálogo de demonstração
+
+Para exibir os nomes de lojas e categorias da carga de demonstração, defina `VITE_DEMO_CATALOG=true` em `frontend/.env.local` e reinicie o Vite. Em outras bases, deixe a opção desativada. Os rótulos em `src/utils/catalog.ts` dependem dos IDs da demonstração e não concedem acesso aos produtos.
+
 ## Perfis e fluxos
 
 | Perfil | Funcionalidades |

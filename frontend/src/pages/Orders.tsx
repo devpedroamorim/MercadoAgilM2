@@ -3,7 +3,7 @@ import type { FormEvent } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { Heading, LoadState, Empty, Status, Feedback, Field } from '../components/UI'
 import { ConfirmDialog } from '../components/ConfirmDialog'
-import { useAuth } from '../contexts/Auth'
+import { useAuth } from '../contexts/AuthContext'
 import { market } from '../services/market'
 import { money, useResource, useAction } from '../utils/ui'
 export function Orders() {

@@ -1,6 +1,6 @@
 import { NavLink, Link, Outlet, useNavigate } from 'react-router-dom'
-import { useAuth, homeFor } from '../contexts/Auth'
-import { useCart } from '../contexts/Cart'
+import { useAuth, homeFor } from '../contexts/AuthContext'
+import { useCart } from '../contexts/CartContext'
 import { Brand } from './UI'
 export function Layout() {
   const { session, signOut } = useAuth();const cart=useCart();const navigate=useNavigate()
