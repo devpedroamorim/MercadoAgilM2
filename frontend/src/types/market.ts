@@ -1,0 +1,16 @@
+export type Role = 'cliente' | 'vendedor' | 'admin'
+export type Session = { token: string; userId: string; role: Role; exp: number }
+export type Product = { id: number; name: string; price: number; stock: number; version: number; seller_id: number; category_id: number }
+export type ProductInput = Pick<Product, 'name' | 'price' | 'stock' | 'category_id'>
+export type CouponType = 'percentual' | 'fixo' | 'frete'
+export type CouponInput = { code: string; type: CouponType; value: number; expires_at: string; minimum_value: number; cumulative: boolean }
+export type Coupon = CouponInput & { id: number }
+export type OrderStatus = 'aberto' | 'confirmado' | 'cancelado'
+export type Order = { id: number; customer_id: number; status: OrderStatus; subtotal: number; discount: number; shipping: number; total: number; taxes: number }
+export type OrderDetail = Order & { items: { product_id: number; quantity: number; unit_price: number }[]; coupons: string[] }
+export type Revenue = { revenue: number; order_count: number; average_ticket: number }
+export type CategoryReport = { category_id: number; category_name: string; revenue: number }
+export type Payout = { seller_id: number; store_name: string; gross_value: number; commission: number; net_value: number }
+export type TopProduct = { product_id: number; name: string; quantity_sold: number }
+export type Registration = { email: string; password: string } & ({ role: 'cliente'; name: string; cpf: string; state: string } | { role: 'vendedor'; store_name: string; cnpj: string })
+export type CartItem = { product: Product; quantity: number }
