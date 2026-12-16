@@ -50,6 +50,14 @@ export function criarPedidoController(servico) {
             return res.status(200).json(pedido);
         }),
 
+        // DELETE /pedidos/:id/cupons/:code
+        removerCupom: criarHandler(async (req, res) => {
+            const pedido = await servico.removerCupom(
+                req.params.id, { code: req.params.code }, req.usuario.id
+            );
+            return res.status(200).json(pedido);
+        }),
+
         confirmar: criarHandler(async (req, res) => {
             return res.status(200).json(await servico.confirmar(req.params.id, req.usuario.id));
         }),
@@ -59,3 +67,4 @@ export function criarPedidoController(servico) {
         })
     };
 }
+

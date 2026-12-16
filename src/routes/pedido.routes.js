@@ -24,8 +24,12 @@ export function configurarRotasPedido(router, controller) {
     router.get("/", clienteOuAdmin, controller.listar);
     router.get("/:id", clienteOuAdmin, validarId, controller.buscar);
     router.post("/:id/cupons", somenteCliente, validarCupom, controller.aplicarCupom);
+    router.delete("/:id/cupons/:code", somenteCliente,
+        validarRequisicao({ params: paramsSchema.extend({ code: aplicarCupomSchema.shape.code }) }),
+        controller.removerCupom);
     router.post("/:id/confirmar", somenteCliente, validarId, controller.confirmar);
     router.post("/:id/cancelar", somenteCliente, validarId, controller.cancelar);
 
     return router;
 }
+

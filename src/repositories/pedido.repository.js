@@ -188,6 +188,18 @@ export function criarRepositorioPedido({
             return cupom ? formatarCupom(cupom) : null;
         },
 
+        async removerCupomDoPedido({ pedidoId, cupomId, valores }, transacao) {
+            await OrderCoupon.destroy({
+                where: { order_id: pedidoId, coupon_id: cupomId },
+                transaction: transacao
+            });
+            await Order.update(
+                { discount: valores.discount, shipping: valores.shipping, total: valores.total },
+                { where: { id: pedidoId }, transaction: transacao }
+            );
+            return buscarPedidoPorId(pedidoId, { transacao });
+        },
+
         async adicionarCupomAoPedido({ pedidoId, cupomId, valores }, transacao) {
             await OrderCoupon.create(
                 { order_id: pedidoId, coupon_id: cupomId },
@@ -207,3 +219,4 @@ export function criarRepositorioPedido({
         }
     };
 }
+

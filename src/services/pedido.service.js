@@ -72,6 +72,7 @@ export function criarServicoPedido({
   buscarPedidoPorId,
   buscarCupomPorCodigo,
   adicionarCupomAoPedido,
+  removerCupomDoPedido,
   atualizarPedido
 } = {}, { bloquearEstoque } = {}) {
   const operacoes = [
@@ -297,6 +298,34 @@ export function criarServicoPedido({
         return paraDetalhe(pedido);
     },
 
+    async removerCupom(id, dados, usuarioId) {
+        const pedidoId = validarId(id);
+        const { code } = validar(aplicarCupomSchema, dados, "Dados de cupom inválidos.");
+        const cliente = await obterCliente(usuarioId);
+
+        // Mesma trava usada na aplicação e confirmação: serializa alterações no pedido.
+        const pedido = await executarTransacao(async (transacao) => {
+            const atual = await buscarPedidoPorId(pedidoId, { transacao, travar: true });
+            if (!atual) throw new ErroPedido("Pedido não encontrado.", 404);
+            if (String(atual.customer_id) !== String(cliente.id)) {
+                throw new ErroPedido("Esse pedido pertence a outro cliente.", 403);
+            }
+            if (atual.status !== "aberto") {
+                throw new ErroPedido("Só é possível remover cupom de um pedido aberto.", 409);
+            }
+            const cupom = atual.coupons.find((existente) => existente.code.toUpperCase() === code);
+            if (!cupom) throw new ErroPedido("Cupom não aplicado a este pedido.", 404);
+
+            // Não exclui o cupom oficial; remove somente sua associação ao pedido.
+            const restantes = atual.coupons.filter((existente) => existente.id !== cupom.id);
+            const valores = calcularValores({ itens: atual.items, cupons: restantes, uf: cliente.state });
+            return removerCupomDoPedido(
+                { pedidoId: atual.id, cupomId: cupom.id, valores }, transacao
+            );
+        });
+        return paraDetalhe(pedido);
+    },
+
     async aplicarCupom(id, dados, usuarioId) {
         const pedidoId = validarId(id);
         const { code } = validar(aplicarCupomSchema, dados, "Dados de cupom inválidos.");
@@ -351,3 +380,4 @@ export function criarServicoPedido({
     }
   };
 }
+
