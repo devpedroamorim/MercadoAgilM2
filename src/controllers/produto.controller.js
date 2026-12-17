@@ -10,6 +10,14 @@ export function criarProdutoController(servico) {
             return res.status(200).json(produtos);
         },
 
+        async listarMeus(req, res) {
+            return res.status(200).json(await servico.listarMeus(req.usuario.id));
+        },
+
+        async buscarMeu(req, res) {
+            return res.status(200).json(await servico.buscarMeu(req.params.id, req.usuario.id));
+        },
+
         // GET /produtos/:id
         async buscar(req, res) {
             const produto = await servico.buscar(req.params.id);
